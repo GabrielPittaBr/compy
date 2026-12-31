@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/admin_auth_feature.dart';
@@ -102,6 +103,12 @@ GoRouter createAdminRouter({
   AdminUsersRepository? usersRepository,
   AdminReportsRepository? reportsRepository,
 }) {
+  // Criados uma vez e só quando a seção abre: os testes de tela não inicializam
+  // o Firebase.
+  late final events = eventsRepository ?? FirebaseAdminEventsRepository();
+  late final places = placesRepository ?? FirebaseAdminPlacesRepository();
+  late final users = usersRepository ?? FirebaseAdminUsersRepository();
+
   return GoRouter(
     initialLocation: initialLocation ?? '/dashboard',
     // Na web, a URL atual já pode ter sido trocada por `/` pelas telas de
@@ -129,105 +136,108 @@ GoRouter createAdminRouter({
         builder: (context, state) =>
             AdminUnauthorizedScreen(controller: authController),
       ),
-      GoRoute(
-        path: '/dashboard',
-        builder: (context, state) => AdminShell(
+      // As seções continuam abertas enquanto se navega: voltar a uma delas
+      // mostra na hora o que ela já tinha, com filtros e rolagem. Os detalhes
+      // têm o id como chave para o de um item nunca virar o de outro.
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, sections) => AdminShell(
           controller: authController,
           location: state.uri.path,
-          child: AdminDashboardPage(repository: dashboardRepository),
+          child: sections,
         ),
-      ),
-      GoRoute(
-        path: '/events',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminEventsPage(repository: eventsRepository),
-        ),
-      ),
-      GoRoute(
-        path: '/events/:id',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminEventDetailsPage(
-            eventId: state.pathParameters['id']!,
-            repository: eventsRepository,
-          ),
-        ),
-      ),
-      GoRoute(
-        path: '/places',
-        builder: (context, state) {
-          final initialStatus =
-              state.uri.queryParameters['status'] == 'inactive'
-              ? AdminPlaceStatusFilter.inactive
-              : AdminPlaceStatusFilter.all;
-          return AdminShell(
-            controller: authController,
-            location: state.uri.path,
-            child: AdminPlacesPage(
-              repository: placesRepository,
-              initialStatus: initialStatus,
+        branches: <StatefulShellBranch>[
+          _section(
+            GoRoute(
+              path: '/dashboard',
+              builder: (context, state) =>
+                  AdminDashboardPage(repository: dashboardRepository),
             ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/places/new',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminPlaceFormPage(
-            repository: placesRepository ?? FirebaseAdminPlacesRepository(),
           ),
-        ),
-      ),
-      GoRoute(
-        path: '/places/:id',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminPlaceFormPage(
-            placeId: state.pathParameters['id']!,
-            repository: placesRepository ?? FirebaseAdminPlacesRepository(),
-          ),
-        ),
-      ),
-      GoRoute(
-        path: '/users',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminUsersPage(repository: usersRepository),
-        ),
-      ),
-      GoRoute(
-        path: '/users/:uid',
-        builder: (context, state) {
-          final uid = state.pathParameters['uid']!;
-          final extra = state.extra;
-          return AdminShell(
-            controller: authController,
-            location: state.uri.path,
-            child: AdminUserDetailsPage(
-              uid: uid,
-              repository: usersRepository,
-              eventsRepository:
-                  eventsRepository ?? FirebaseAdminEventsRepository(),
-              initialDetails: extra is AdminUserDetailsResult ? extra : null,
+          _section(
+            GoRoute(
+              path: '/events',
+              builder: (context, state) => AdminEventsPage(repository: events),
+              routes: <RouteBase>[
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) {
+                    final id = state.pathParameters['id']!;
+                    return AdminEventDetailsPage(
+                      key: ValueKey<String>(id),
+                      eventId: id,
+                      repository: events,
+                    );
+                  },
+                ),
+              ],
             ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/reports',
-        builder: (context, state) => AdminShell(
-          controller: authController,
-          location: state.uri.path,
-          child: AdminReportsPage(repository: reportsRepository),
-        ),
+          ),
+          _section(
+            GoRoute(
+              path: '/places',
+              builder: (context, state) => AdminPlacesPage(
+                repository: places,
+                requestedStatus:
+                    state.uri.queryParameters['status'] == 'inactive'
+                    ? AdminPlaceStatusFilter.inactive
+                    : null,
+              ),
+              routes: <RouteBase>[
+                GoRoute(
+                  path: 'new',
+                  builder: (context, state) =>
+                      AdminPlaceFormPage(repository: places),
+                ),
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) {
+                    final id = state.pathParameters['id']!;
+                    return AdminPlaceFormPage(
+                      key: ValueKey<String>(id),
+                      placeId: id,
+                      repository: places,
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          _section(
+            GoRoute(
+              path: '/users',
+              builder: (context, state) => AdminUsersPage(repository: users),
+              routes: <RouteBase>[
+                GoRoute(
+                  path: ':uid',
+                  builder: (context, state) {
+                    final uid = state.pathParameters['uid']!;
+                    final extra = state.extra;
+                    return AdminUserDetailsPage(
+                      key: ValueKey<String>(uid),
+                      uid: uid,
+                      repository: users,
+                      eventsRepository: events,
+                      initialDetails: extra is AdminUserDetailsResult
+                          ? extra
+                          : null,
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          _section(
+            GoRoute(
+              path: '/reports',
+              builder: (context, state) =>
+                  AdminReportsPage(repository: reportsRepository),
+            ),
+          ),
+        ],
       ),
     ],
   );
 }
+
+StatefulShellBranch _section(GoRoute route) =>
+    StatefulShellBranch(routes: <RouteBase>[route]);

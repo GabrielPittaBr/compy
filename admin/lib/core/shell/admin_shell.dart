@@ -245,16 +245,3 @@ EdgeInsets adminPagePadding(BuildContext context) =>
     usesDesktopAdminNavigation(MediaQuery.sizeOf(context).width)
     ? const EdgeInsets.fromLTRB(40, 36, 40, 48)
     : const EdgeInsets.fromLTRB(20, 24, 20, 32);
-
-class AdminRoutePlaceholder extends StatelessWidget {
-  const AdminRoutePlaceholder({required this.title, super.key});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(title, style: Theme.of(context).textTheme.headlineSmall),
-    );
-  }
-}

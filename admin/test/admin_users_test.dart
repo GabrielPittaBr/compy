@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
+import 'package:compy_admin/core/operations/admin_callables.dart';
 import 'package:compy_admin/features/events/data/admin_events_repository.dart';
 import 'package:compy_admin/features/users/data/admin_users_repository.dart';
 import 'package:compy_admin/features/users/presentation/admin_users_controller.dart';
 import 'package:compy_admin/features/users/presentation/admin_users_pages.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,14 +150,56 @@ void main() {
         'reason': 'Perfil falso denunciado',
         'operationId': 'a04988af-ccba-4c4e-a0d2-df5c56be31d6',
       });
-      expect(result.uid, 'target-uid');
+      expect(result.id, 'target-uid');
       expect(result.completedAt, DateTime.utc(2026, 10, 23, 12));
       expect(
-        () => AdminUserDeletionResult.fromCallable(<String, Object?>{
+        () => AdminDeletionResult.fromCallable(<String, Object?>{
           'uid': 'target-uid',
-        }),
+        }, idField: 'uid'),
         throwsFormatException,
       );
+    });
+  });
+
+  group('loadAuthStates', () {
+    Future<Map<String, AdminUserAuthState>> load(
+      Future<Object?> Function() answer,
+    ) => FirebaseAdminUsersRepository(
+      firestore: _Firestore(),
+      callableClient: AdminUsersCallableClient(
+        invoker: (_, _) => answer(),
+      ),
+    ).loadAuthStates(<String>['ana', 'bia', 'caio']);
+
+    test('conta que a Callable não devolve não existe no Auth', () async {
+      expect(
+        await load(
+          () async => <String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{'uid': 'ana', 'disabled': false},
+              <String, Object?>{'uid': 'bia', 'disabled': true},
+              <String, Object?>{'uid': 'de outra página', 'disabled': true},
+            ],
+          },
+        ),
+        <String, AdminUserAuthState>{
+          'ana': AdminUserAuthState.active,
+          'bia': AdminUserAuthState.suspended,
+          'caio': AdminUserAuthState.notFound,
+        },
+      );
+    });
+
+    test('falha ou resposta inválida deixa o estado indisponível', () async {
+      for (final answer in <Future<Object?> Function()>[
+        () async => throw StateError('sem rede'),
+        () async => <String, Object?>{'items': 'x'},
+      ]) {
+        expect(
+          (await load(answer)).values,
+          everyElement(AdminUserAuthState.unavailable),
+        );
+      }
     });
   });
 
@@ -165,7 +210,7 @@ void main() {
         final firstCursor = _Cursor('page-1');
         final repo = _FakeUsersRepository()
           ..pages.add(
-            AdminUsersPageSnapshot(
+            AdminListPage<AdminUserListItem>(
               items: <AdminUserListItem>[
                 _item('active', AdminUserAuthState.active),
                 _item('suspended', AdminUserAuthState.suspended),
@@ -177,7 +222,7 @@ void main() {
             ),
           )
           ..pages.add(
-            const AdminUsersPageSnapshot(
+            const AdminListPage<AdminUserListItem>(
               items: <AdminUserListItem>[],
               cursor: null,
               isFromCache: false,
@@ -207,6 +252,65 @@ void main() {
         controller.dispose();
       },
     );
+
+    test('os perfis aparecem antes do estado da conta', () async {
+      final repo = _FakeUsersRepository()
+        ..pages.add(_loadingPage(<String>['ana', 'bia'], cursor: 'p1'))
+        ..pages.add(_loadingPage(<String>['caio']));
+      final controller = AdminUsersController(repo);
+      Map<String, AdminUserAuthState> states() => <String, AdminUserAuthState>{
+        for (final item in controller.state.items)
+          item.profile.uid: item.authState,
+      };
+
+      await controller.search(AdminUserSearchType.name, '');
+      expect(controller.state.isLoading, isFalse);
+      expect(states().values, everyElement(AdminUserAuthState.loading));
+
+      // A página seguinte não espera o estado da primeira, e cada resposta
+      // completa só os perfis dela.
+      await controller.loadNextPage();
+      expect(repo.authStateCalls.map((call) => call.$1), <List<String>>[
+        <String>['ana', 'bia'],
+        <String>['caio'],
+      ]);
+      repo.authStateCalls.first.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+        'bia': AdminUserAuthState.suspended,
+      });
+      await pumpEventQueue();
+      expect(states(), <String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+        'bia': AdminUserAuthState.suspended,
+        'caio': AdminUserAuthState.loading,
+      });
+      controller.dispose();
+    });
+
+    test('estado de uma busca antiga não mexe na nova nem na página fechada',
+        () async {
+      final repo = _FakeUsersRepository()
+        ..pages.add(_loadingPage(<String>['ana']))
+        ..pages.add(_loadingPage(<String>['ana']));
+      final controller = AdminUsersController(repo);
+      await controller.search(AdminUserSearchType.name, 'a');
+      await controller.search(AdminUserSearchType.name, 'an');
+
+      repo.authStateCalls.first.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.suspended,
+      });
+      await pumpEventQueue();
+      expect(
+        controller.state.items.single.authState,
+        AdminUserAuthState.loading,
+      );
+
+      controller.dispose();
+      repo.authStateCalls.last.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+      });
+      await pumpEventQueue();
+    });
 
     test(
       'UID e e-mail usam apenas consulta exata, sem consulta de lista',
@@ -241,7 +345,7 @@ void main() {
       );
 
       expect(result, isNull);
-      expect(controller.state.exactNotFound, isTrue);
+      expect(controller.exactNotFound, isTrue);
       expect(controller.state.items, isEmpty);
       controller.dispose();
     });
@@ -252,7 +356,7 @@ void main() {
   ) async {
     final repo = _FakeUsersRepository()
       ..pages.add(
-        const AdminUsersPageSnapshot(
+        const AdminListPage<AdminUserListItem>(
           items: <AdminUserListItem>[
             AdminUserListItem(
               profile: AdminUserProfile(
@@ -291,6 +395,28 @@ void main() {
 
     expect(repo.searchCalls.last.type, AdminUserSearchType.handle);
     expect(repo.searchCalls.last.query, '@Ma');
+  });
+
+  testWidgets('o nome já aparece enquanto o estado da conta é verificado', (
+    tester,
+  ) async {
+    final repo = _FakeUsersRepository()
+      ..pages.add(_loadingPage(<String>['Júlia']));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AdminUsersPage(repository: repo)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Júlia'), findsOneWidget);
+    expect(find.text('Verificando…'), findsOneWidget);
+
+    repo.authStateCalls.single.$2.complete(<String, AdminUserAuthState>{
+      'Júlia': AdminUserAuthState.active,
+    });
+    await tester.pump();
+    expect(find.text('Verificando…'), findsNothing);
+    expect(find.text('Ativa'), findsOneWidget);
   });
 
   testWidgets(
@@ -456,8 +582,8 @@ void main() {
           ..deletionHandler = (uid, reason, operationId) async {
             attempts++;
             if (attempts == 1) throw StateError('transporte interrompido');
-            return AdminUserDeletionResult(
-              uid: uid,
+            return AdminDeletionResult(
+              id: uid,
               completedAt: DateTime.utc(2026, 10, 23),
             );
           };
@@ -909,7 +1035,18 @@ AdminUserDetailsResult _details(String uid, {bool disabled = false}) =>
       authUnavailable: false,
     );
 
-class _Cursor implements AdminUserCursor {
+AdminListPage<AdminUserListItem> _loadingPage(List<String> uids, {String? cursor}) =>
+    AdminListPage<AdminUserListItem>(
+      items: <AdminUserListItem>[
+        for (final uid in uids) _item(uid, AdminUserAuthState.loading),
+      ],
+      cursor: cursor == null ? null : _Cursor(cursor),
+      isFromCache: false,
+    );
+
+class _Firestore extends Fake implements FirebaseFirestore {}
+
+class _Cursor implements AdminPageCursor {
   const _Cursor(this.label);
   final String label;
 }
@@ -918,11 +1055,11 @@ class _SearchCall {
   const _SearchCall(this.type, this.query, this.after);
   final AdminUserSearchType type;
   final String query;
-  final AdminUserCursor? after;
+  final AdminPageCursor? after;
 }
 
 class _FakeUsersRepository implements AdminUsersRepository {
-  final List<AdminUsersPageSnapshot> pages = <AdminUsersPageSnapshot>[];
+  final List<AdminListPage<AdminUserListItem>> pages = <AdminListPage<AdminUserListItem>>[];
   final List<_SearchCall> searchCalls = <_SearchCall>[];
   final List<(AdminUserSearchType, String)> exactCalls =
       <(AdminUserSearchType, String)>[];
@@ -930,7 +1067,7 @@ class _FakeUsersRepository implements AdminUsersRepository {
   AdminUserDetailsResult? detailResult;
   final List<_SuspensionCall> suspensionCalls = <_SuspensionCall>[];
   final List<_DeletionCall> deletionCalls = <_DeletionCall>[];
-  Future<AdminUserDeletionResult> Function(
+  Future<AdminDeletionResult> Function(
     String uid,
     String reason,
     String operationId,
@@ -977,7 +1114,7 @@ class _FakeUsersRepository implements AdminUsersRepository {
   }
 
   @override
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
@@ -985,26 +1122,39 @@ class _FakeUsersRepository implements AdminUsersRepository {
     deletionCalls.add(_DeletionCall(uid, reason, operationId));
     final handler = deletionHandler;
     if (handler != null) return handler(uid, reason, operationId);
-    return Future<AdminUserDeletionResult>.value(
-      AdminUserDeletionResult(uid: uid, completedAt: DateTime.utc(2026, 10, 23)),
+    return Future<AdminDeletionResult>.value(
+      AdminDeletionResult(id: uid, completedAt: DateTime.utc(2026, 10, 23)),
     );
   }
 
   @override
-  Future<AdminUsersPageSnapshot> searchProfiles(
+  Future<AdminListPage<AdminUserListItem>> searchProfiles(
     AdminUserSearchType type,
     String query, {
-    AdminUserCursor? after,
+    AdminPageCursor? after,
   }) async {
     searchCalls.add(_SearchCall(type, query, after));
     if (pages.isEmpty) {
-      return const AdminUsersPageSnapshot(
+      return const AdminListPage<AdminUserListItem>(
         items: <AdminUserListItem>[],
         cursor: null,
         isFromCache: false,
       );
     }
     return pages.removeAt(0);
+  }
+
+  /// Uma resposta pendente por página pedida, para o teste soltar quando
+  /// quiser.
+  final List<(List<String>, Completer<Map<String, AdminUserAuthState>>)>
+  authStateCalls =
+      <(List<String>, Completer<Map<String, AdminUserAuthState>>)>[];
+
+  @override
+  Future<Map<String, AdminUserAuthState>> loadAuthStates(List<String> uids) {
+    final resposta = Completer<Map<String, AdminUserAuthState>>();
+    authStateCalls.add((uids, resposta));
+    return resposta.future;
   }
 }
 

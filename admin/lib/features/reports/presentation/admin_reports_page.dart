@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/shell/admin_page_visits.dart';
+import '../../../core/text/admin_dates.dart';
 import '../../../core/theme/admin_colors.dart';
 import '../data/admin_reports_repository.dart';
 
@@ -20,16 +22,25 @@ class AdminReportsPage extends StatefulWidget {
   State<AdminReportsPage> createState() => _AdminReportsPageState();
 }
 
-class _AdminReportsPageState extends State<AdminReportsPage> {
+class _AdminReportsPageState extends State<AdminReportsPage> with AdminPageVisits {
   late final AdminReportsRepository _repository =
       widget.repository ?? FirestoreAdminReportsRepository();
   bool _showClosed = false;
-  late Future<List<AdminReport>> _reports = _load();
+  Future<List<AdminReport>>? _reports;
+
+  /// Muda quando a lista anterior não serve mais de espera para a nova.
+  int _listVersion = 0;
 
   Future<List<AdminReport>> _load() =>
       _showClosed ? _repository.listClosed() : _repository.listOpen();
 
-  void _reload() => setState(() => _reports = _load());
+  @override
+  void onVisit({required bool returning}) => _reports = _load();
+
+  void _reload() => setState(() {
+    _listVersion++;
+    _reports = _load();
+  });
 
   Future<void> _close(AdminReport report, {required bool resolved}) async {
     final String? note = await showDialog<String>(
@@ -78,11 +89,9 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
         ),
         const SizedBox(height: 16),
         FutureBuilder<List<AdminReport>>(
+          key: ValueKey<int>(_listVersion),
           future: _reports,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
             if (snapshot.hasError) {
               return Column(
                 children: <Widget>[
@@ -91,7 +100,10 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
                 ],
               );
             }
-            final List<AdminReport> reports = snapshot.data ?? const <AdminReport>[];
+            final List<AdminReport>? reports = snapshot.data;
+            if (reports == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
             if (reports.isEmpty) {
               return Text(_showClosed ? 'Nenhuma denúncia fechada.' : 'Nenhuma denúncia aberta.');
             }
@@ -119,11 +131,7 @@ class _ReportCard extends StatelessWidget {
   final VoidCallback onResolve;
   final VoidCallback onDismiss;
 
-  String _date(DateTime? date) {
-    if (date == null) return '—';
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(date.day)}/${two(date.month)}/${date.year} ${two(date.hour)}:${two(date.minute)}';
-  }
+  String _date(DateTime? date) => adminDateTimeLabel(date, missing: '—');
 
   @override
   Widget build(BuildContext context) {
