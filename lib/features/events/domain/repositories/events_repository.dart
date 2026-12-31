@@ -44,8 +44,9 @@ abstract interface class EventsRepository {
 
   /// Adiciona [user] (o usuário autenticado) como participante e
   /// decrementa vagas. Idempotente para quem já participa.
-  /// Lança [EventFullException] se o evento estiver lotado (RN-05).
-  Future<Event> joinEvent(String eventId, UserSummary user);
+  /// Lança [EventFullException] se o evento estiver lotado (RN-05). Não
+  /// devolve o evento: quem está na tela já o acompanha por [watchById].
+  Future<void> joinEvent(String eventId, UserSummary user);
 
   /// Encerramento manual pelo criador (tarefa 14): grava o fim real com o
   /// horário do servidor e `endedAutomatically = false`.
