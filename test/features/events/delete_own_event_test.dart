@@ -119,6 +119,7 @@ Future<_Repositorio> _abrir(
     overrides: <Override>[
       clockProvider.overrideWithValue(() => _agora),
       nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+      currentUserIdProvider.overrideWithValue(quem.id),
       currentUserSummaryProvider.overrideWith((ref) async => quem),
       eventsRepositoryProvider.overrideWithValue(repositorio),
       ratingSummaryProvider.overrideWith(

@@ -168,7 +168,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     }
 
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
-    final me = ref.watch(currentUserSummaryProvider).valueOrNull;
+    final uid = ref.watch(currentUserIdProvider);
     final event = eventAsync.valueOrNull;
     if (eventAsync.hasError) {
       return _MessageView(text: 'Erro: ${eventAsync.error}', onClose: _leave);
@@ -176,23 +176,23 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     if (event == null && eventAsync.hasValue) {
       return _MessageView(text: AppStrings.eventNotFound, onClose: _leave);
     }
-    if (event == null || me == null) {
+    if (event == null || uid == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     // Quem já enviou não avalia de novo; o "Você já avaliou" do detalhe
     // existe para ninguém chegar aqui, mas a rota pode ser aberta direto.
     final String? blocker;
-    if (event.hasRated(me.id)) {
+    if (event.hasRated(uid)) {
       blocker = AppStrings.ratingErrorAlreadyRated;
-    } else if (!event.participantIds.contains(me.id)) {
+    } else if (!event.participantIds.contains(uid)) {
       blocker = AppStrings.ratingErrorNotParticipant;
     } else if (event.statusAt(ref.read(clockProvider)()) != EventStatus.ended) {
       blocker = AppStrings.ratingErrorNotEnded;
     } else {
       blocker = null;
     }
-    final steps = _stepsFor(event, me.id);
+    final steps = _stepsFor(event, uid);
     if (blocker != null || steps.isEmpty) {
       return _MessageView(
         text: blocker ?? AppStrings.ratingNothingToRate,
@@ -204,7 +204,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     final step = steps[index];
     final draft = _draftOf(step);
     final last = index == steps.length - 1;
-    final others = _othersOf(event, me.id);
+    final others = _othersOf(event, uid);
     final stepValid = step == _RatingStep.participants
         ? _participantsValid(others)
         : RatingValidation.isValid(draft);
@@ -285,7 +285,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
               onPressed: !canGo
                   ? null
                   : last
-                      ? () => _submit(event, me.id, steps)
+                      ? () => _submit(event, uid, steps)
                       : () => setState(() => _index = index + 1),
             ),
           ),

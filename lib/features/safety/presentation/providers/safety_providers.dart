@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_flags.dart';
 import '../../../../core/services/firebase_service.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
+import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../data/datasources/in_memory_safety_store.dart';
 import '../../data/datasources/safety_remote_datasource.dart';
 import '../../data/repositories/safety_repository_impl.dart';
