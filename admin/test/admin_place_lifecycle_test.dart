@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
 import 'package:compy_admin/features/places/data/admin_place_model.dart';
 import 'package:compy_admin/features/places/data/admin_places_repository.dart';
 import 'package:compy_admin/features/places/presentation/admin_place_form_page.dart';
@@ -647,10 +648,10 @@ class _FakePlacesRepository implements AdminPlacesRepository {
   Object? createError;
 
   @override
-  Stream<AdminPlacesPageSnapshot> watchPage(
+  Stream<AdminListPage<AdminPlaceSummary>> watchPage(
     AdminPlacesFilters filters, {
-    AdminPlaceCursor? after,
-  }) => const Stream<AdminPlacesPageSnapshot>.empty();
+    AdminPageCursor? after,
+  }) => const Stream<AdminListPage<AdminPlaceSummary>>.empty();
 
   @override
   Stream<AdminPlacesCollectionSnapshot> watchAll(AdminPlacesFilters filters) =>

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
+import 'package:compy_admin/core/operations/admin_callables.dart';
 import 'package:compy_admin/app.dart';
 import 'package:compy_admin/core/constants/admin_strings.dart';
 import 'package:compy_admin/core/routing/admin_router.dart';
@@ -459,12 +461,12 @@ class _FakeAdminPlacesRepository implements AdminPlacesRepository {
   final List<AdminPlacesFilters> filters = <AdminPlacesFilters>[];
 
   @override
-  Stream<AdminPlacesPageSnapshot> watchPage(
+  Stream<AdminListPage<AdminPlaceSummary>> watchPage(
     AdminPlacesFilters filter, {
-    AdminPlaceCursor? after,
+    AdminPageCursor? after,
   }) {
     filters.add(filter);
-    return const Stream<AdminPlacesPageSnapshot>.empty();
+    return const Stream<AdminListPage<AdminPlaceSummary>>.empty();
   }
 
   @override
@@ -505,18 +507,18 @@ class _FakeAdminUsersRepository implements AdminUsersRepository {
   );
 
   @override
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
-  }) async => AdminUserDeletionResult(uid: uid, completedAt: DateTime.utc(2026));
+  }) async => AdminDeletionResult(id: uid, completedAt: DateTime.utc(2026));
 
   @override
-  Future<AdminUsersPageSnapshot> searchProfiles(
+  Future<AdminListPage<AdminUserListItem>> searchProfiles(
     AdminUserSearchType type,
     String query, {
-    AdminUserCursor? after,
-  }) async => const AdminUsersPageSnapshot(
+    AdminPageCursor? after,
+  }) async => const AdminListPage<AdminUserListItem>(
     items: <AdminUserListItem>[],
     cursor: null,
     isFromCache: false,

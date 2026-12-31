@@ -1,12 +1,17 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/admin_sports.dart';
+import '../../../core/lists/admin_paged_list_body.dart';
 import '../../../core/operations/admin_operations.dart';
+import '../../../core/operations/admin_reasoned_operation.dart';
 import '../../../core/shell/admin_shell.dart';
+import '../../../core/text/admin_dates.dart';
 import '../../../core/theme/admin_theme.dart';
-import '../../../core/widgets/admin_deletion_dialog.dart';
+import '../../../core/widgets/admin_details.dart';
+import '../../../core/widgets/admin_dialogs.dart';
+import '../../../core/widgets/admin_feedback.dart';
+import '../../../core/widgets/admin_filters.dart';
 import '../../../core/widgets/admin_status_pill.dart';
 import '../../events/data/admin_events_repository.dart';
 import '../../events/presentation/admin_events_pages.dart';
@@ -34,7 +39,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   @override
   void initState() {
     super.initState();
-    _controller.start();
+    _controller.reload();
   }
 
   void _onChanged() {
@@ -62,9 +67,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   @override
   Widget build(BuildContext context) {
     final state = _controller.state;
-    final isExact =
-        _selectedType == AdminUserSearchType.uid ||
-        _selectedType == AdminUserSearchType.email;
+    final query = _queryController.text;
     return ListView(
       padding: adminPagePadding(context),
       children: <Widget>[
@@ -75,12 +78,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
-            Semantics(
-              container: true,
-              explicitChildNodes: true,
+            AdminFilterField(
               label: 'Tipo de pesquisa',
-              child: SizedBox(
-                width: 190,
+              width: 190,
                 child: DropdownButtonFormField<AdminUserSearchType>(
                   key: ValueKey<AdminUserSearchType>(_selectedType),
                   initialValue: _selectedType,
@@ -108,19 +108,15 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                     if (value != null) setState(() => _selectedType = value);
                   },
                 ),
-              ),
             ),
-            Semantics(
-              container: true,
-              explicitChildNodes: true,
+            AdminFilterField(
               label: _selectedType == AdminUserSearchType.email
                   ? 'Consultar e-mail exato'
                   : _selectedType == AdminUserSearchType.uid
                   ? 'Consultar UID exato'
                   : 'Buscar prefixo de ${_selectedType == AdminUserSearchType.name ? 'nome' : 'handle'}',
-              textField: true,
-              child: SizedBox(
-                width: 320,
+              isTextField: true,
+              width: 320,
                 child: TextField(
                   controller: _queryController,
                   decoration: InputDecoration(
@@ -141,7 +137,6 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _search(),
                 ),
-              ),
             ),
             FilledButton.icon(
               onPressed: state.isLoading ? null : _search,
@@ -150,61 +145,40 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        if (state.isFromCache) const _UserOfflineBanner(),
-        if (state.isLoading && state.items.isEmpty)
-          const _UsersSkeleton()
-        else if (state.error != null && state.items.isEmpty)
-          _UsersError(onRetry: _controller.retry)
-        else if (state.items.isEmpty)
-          _UsersEmpty(
-            exact: isExact,
-            notFound: state.exactNotFound,
-            query: _queryController.text,
-            onClear: _queryController.text.isEmpty
-                ? null
-                : () {
-                    _queryController.clear();
-                    _selectedType = AdminUserSearchType.name;
-                    setState(() {});
-                    _controller.search(AdminUserSearchType.name, '');
-                  },
-          )
-        else ...<Widget>[
-          if (state.error != null)
-            _UsersInlineError(onRetry: _controller.retry),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: <Widget>[
-                for (final (index, item) in state.items.indexed) ...<Widget>[
-                  if (index > 0) const Divider(),
-                  _AdminUserTile(
-                    item: item,
-                    onTap: () => context.go(
-                      '/users/${Uri.encodeComponent(item.profile.uid)}',
-                    ),
-                  ),
-                ],
-              ],
+        AdminPagedListBody<AdminUserListItem>(
+          state: state,
+          singular: 'usuário',
+          plural: 'usuários',
+          loadingLabel: 'Carregando usuários',
+          skeletonLeading: const CircleAvatar(radius: 22),
+          offlineBanner: const AdminOfflineBanner(message: _offlineMessage),
+          onRetry: _controller.retry,
+          onLoadMore: _controller.loadNextPage,
+          itemBuilder: (item) => _AdminUserTile(
+            item: item,
+            onTap: () => context.go(
+              '/users/${Uri.encodeComponent(item.profile.uid)}',
             ),
           ),
-          if (state.isLoadingMore)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          if (state.hasMore && !state.isLoadingMore)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Center(
-                child: OutlinedButton(
-                  onPressed: _controller.loadNextPage,
-                  child: const Text('Carregar mais usuários'),
-                ),
-              ),
-            ),
-        ],
+          empty: AdminMessageCard(
+            icon: Icons.person_search_outlined,
+            message: _controller.exactNotFound
+                ? 'Nenhuma conta encontrada.'
+                : query.trim().isEmpty
+                ? 'Nenhum perfil encontrado.'
+                : 'Nenhum usuário encontrado para esta busca.',
+            action: query.isEmpty
+                ? null
+                : TextButton(
+                    onPressed: () {
+                      _queryController.clear();
+                      _selectedType = AdminUserSearchType.name;
+                      _controller.search(AdminUserSearchType.name, '');
+                    },
+                    child: const Text('Limpar busca'),
+                  ),
+          ),
+        ),
       ],
     );
   }
@@ -247,33 +221,27 @@ class _AdminUserDetailsPageState extends State<AdminUserDetailsPage> {
     return ListView(
       padding: adminPagePadding(context),
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            IconButton(
-              tooltip: 'Voltar para Usuários',
-              onPressed: () => context.go('/users'),
-              icon: const Icon(Icons.arrow_back),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                'Detalhes do Usuário',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-            ),
-          ],
+        const AdminDetailsHeader(
+          title: 'Detalhes do Usuário',
+          backLabel: 'Voltar para Usuários',
+          backRoute: '/users',
         ),
         const SizedBox(height: 24),
         FutureBuilder<AdminUserDetailsResult>(
           future: _details,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return _UsersError(
+              return AdminLoadError(
                 message: 'Não foi possível carregar os detalhes do usuário.',
                 onRetry: _retry,
               );
             }
-            if (!snapshot.hasData) return const _UsersSkeleton();
+            if (!snapshot.hasData) {
+              return const AdminListSkeleton(
+                label: 'Carregando usuário',
+                leading: CircleAvatar(radius: 22),
+              );
+            }
             return _AdminUserDetailsContent(
               result: snapshot.data!,
               repository: _repository,
@@ -304,40 +272,32 @@ class _AdminUserDetailsContent extends StatefulWidget {
 
 class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
   late AdminUserDetailsResult _result = widget.result;
-  final TextEditingController _reasonController = TextEditingController();
-  bool _submitting = false;
-  bool _actionsBlocked = false;
-  bool _showReasonError = false;
-  String? _actionError;
-  String? _pendingSignature;
-  String? _pendingOperationId;
-
-  /// A operação em andamento é a exclusão, e não a suspensão.
-  bool _deleting = false;
+  late final AdminReasonedOperation _operation = AdminReasonedOperation()
+    ..addListener(_onOperation);
 
   /// Preenchido quando a conta deixa de existir: excluída aqui ou antes.
   String? _goneMessage;
 
+  void _onOperation() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _reasonController.dispose();
+    _operation
+      ..removeListener(_onOperation)
+      ..dispose();
     super.dispose();
   }
 
-  Future<void> _requestDeletion() async {
-    if (_actionsBlocked || _submitting) return;
-    final reason = normalizeAdminReason(_reasonController.text);
-    if (!isValidAdminReason(reason)) {
-      setState(() {
-        _showReasonError = true;
-        _actionError = null;
-      });
-      return;
-    }
-    setState(() {
-      _showReasonError = false;
-      _actionError = null;
-    });
+  void _announce(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _delete() async {
+    final reason = _operation.takeReason();
+    if (reason == null) return;
+    final uid = _result.uid;
     final profile = _result.profile;
     final confirmed = await confirmAdminDeletion(
       context,
@@ -346,247 +306,155 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
         if (profile != null)
           'Usuário: ${profile.name.isEmpty ? 'Sem nome' : profile.name} '
               '(${profile.handle.isEmpty ? 'sem handle' : profile.handle})',
-        'UID: ${_result.uid}',
+        'UID: $uid',
         'Motivo: $reason',
       ],
       consequences: _accountDeletionConsequences,
       confirmLabel: 'Excluir conta',
     );
     if (!mounted || !confirmed) return;
-    await _executeDeletion(reason);
-  }
-
-  Future<void> _executeDeletion(String reason) async {
-    final signature = '${_result.uid}\u0000delete\u0000$reason';
-    final operationId = _pendingSignature == signature
-        ? _pendingOperationId!
-        : newAdminOperationId();
-    setState(() {
-      _submitting = true;
-      _deleting = true;
-      _actionError = null;
-      _pendingSignature = signature;
-      _pendingOperationId = operationId;
-    });
-    try {
-      final response = await widget.repository.deleteUserAccount(
-        uid: _result.uid,
-        reason: reason,
-        operationId: operationId,
-      );
-      if (response.uid != _result.uid) {
-        throw const FormatException(
-          'A resposta da exclusão não corresponde à conta.',
+    final deleted = await _operation.run(
+      _deletion,
+      target: uid,
+      reason: reason,
+      send: (operationId) async {
+        final response = await widget.repository.deleteUserAccount(
+          uid: uid,
+          reason: reason,
+          operationId: operationId,
         );
-      }
-      if (!mounted) return;
-      setState(() => _goneMessage = 'Conta excluída.');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Conta excluída.')));
-    } on Object catch (error) {
-      if (!mounted) return;
-      final code = error is FirebaseFunctionsException ? error.code : null;
-      setState(() {
+        if (response.id != uid) {
+          throw const FormatException(
+            'A resposta da exclusão não corresponde à conta.',
+          );
+        }
+        return response;
+      },
+      describe: (error) => describeAdminFailure(
+        error,
+        action: 'a exclusão',
+        byCode: const <String, String>{
+          'not-found': 'A conta e o perfil já não existem.',
+          'permission-denied': 'Esta conta não pode ser excluída pelo painel.',
+          'failed-precondition':
+              'Você não pode excluir a sua própria conta administrativa.',
+        },
+      ),
+      blockedBy: const <String>{'permission-denied', 'failed-precondition'},
+      onFailure: (code) async {
         if (code == 'not-found') {
           _goneMessage = 'A conta e o perfil já não existem.';
         }
-        _actionError = _safeDeletionError(error);
-        if (isTerminalAdminOperationFailure(error)) {
-          _pendingSignature = null;
-          _pendingOperationId = null;
-        }
-        if (code == 'permission-denied' || code == 'failed-precondition') {
-          _actionsBlocked = true;
-        }
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _submitting = false;
-          _deleting = false;
-        });
-      }
-    }
+      },
+    );
+    if (!mounted || deleted == null) return;
+    setState(() => _goneMessage = 'Conta excluída.');
+    _announce('Conta excluída.');
   }
 
-  Future<void> _requestAction(AdminUserSuspensionAction action) async {
-    if (_actionsBlocked || _submitting) return;
-    final reason = normalizeAdminSuspensionReason(_reasonController.text);
-    if (reason.length < 10 || reason.length > 500) {
-      setState(() {
-        _showReasonError = true;
-        _actionError = null;
-      });
-      return;
-    }
-    setState(() {
-      _showReasonError = false;
-      _actionError = null;
-    });
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          action == AdminUserSuspensionAction.suspend
-              ? 'Confirmar suspensão'
-              : 'Confirmar reativação',
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              SelectableText('UID: ${_result.uid}'),
-              const SizedBox(height: 12),
-              Text('Motivo: $reason'),
-              const SizedBox(height: 12),
-              Text(
-                action == AdminUserSuspensionAction.suspend
-                    ? 'Novos logins e renovações de sessão serão impedidos após a operação. Um ID token já emitido ainda pode ser aceito até expirar; esta ação não é um bloqueio instantâneo de todas as sessões.'
-                    : 'A conta poderá fazer login novamente. Tokens de sessões anteriores não serão restaurados.',
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: action == AdminUserSuspensionAction.suspend
-                ? FilledButton.styleFrom(
-                    backgroundColor: Theme.of(context).colorScheme.error,
-                    foregroundColor: Theme.of(context).colorScheme.onError,
-                  )
-                : null,
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              action == AdminUserSuspensionAction.suspend
-                  ? 'Confirmar suspensão'
-                  : 'Confirmar reativação',
+  Future<void> _changeSuspension(AdminUserSuspensionAction action) async {
+    final reason = _operation.takeReason();
+    if (reason == null) return;
+    final uid = _result.uid;
+    final suspending = action == AdminUserSuspensionAction.suspend;
+    final confirmLabel = suspending
+        ? 'Confirmar suspensão'
+        : 'Confirmar reativação';
+    final confirmed = await confirmAdminAction(
+      context,
+      title: confirmLabel,
+      confirmLabel: confirmLabel,
+      destructive: suspending,
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SelectableText('UID: $uid'),
+            const SizedBox(height: 12),
+            Text('Motivo: $reason'),
+            const SizedBox(height: 12),
+            Text(
+              suspending
+                  ? 'Novos logins e renovações de sessão serão impedidos após a operação. Um ID token já emitido ainda pode ser aceito até expirar; esta ação não é um bloqueio instantâneo de todas as sessões.'
+                  : 'A conta poderá fazer login novamente. Tokens de sessões anteriores não serão restaurados.',
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
-    if (!mounted || confirmed != true) return;
-    await _executeAction(action, reason);
-  }
-
-  Future<void> _executeAction(
-    AdminUserSuspensionAction action,
-    String reason,
-  ) async {
-    final signature = '${_result.uid}\u0000${action.name}\u0000$reason';
-    final operationId = _pendingSignature == signature
-        ? _pendingOperationId!
-        : newAdminOperationId();
-    setState(() {
-      _submitting = true;
-      _actionError = null;
-      _pendingSignature = signature;
-      _pendingOperationId = operationId;
-    });
-    try {
-      final response = await widget.repository.setUserSuspension(
-        uid: _result.uid,
-        action: action,
-        reason: reason,
-        operationId: operationId,
-      );
-      final desiredDisabled = action == AdminUserSuspensionAction.suspend;
-      if (response.uid != _result.uid ||
-          response.action != action ||
-          response.disabled != desiredDisabled) {
-        throw const FormatException(
-          'A resposta da operação não corresponde à ação solicitada.',
+    if (!mounted || !confirmed) return;
+    final changed = await _operation.run(
+      action.name,
+      target: uid,
+      reason: reason,
+      send: (operationId) async {
+        final response = await widget.repository.setUserSuspension(
+          uid: uid,
+          action: action,
+          reason: reason,
+          operationId: operationId,
         );
-      }
-      final auth = _result.auth!;
-      setState(() {
-        _result = AdminUserDetailsResult(
-          uid: _result.uid,
-          profile: _result.profile,
-          auth: AdminUserAuthDetails(
-            uid: auth.uid,
-            email: auth.email,
-            emailVerified: auth.emailVerified,
-            providerIds: auth.providerIds,
-            createdAt: auth.createdAt,
-            lastSignInAt: auth.lastSignInAt,
-            disabled: response.disabled,
-          ),
-          profileNotFound: _result.profileNotFound,
-          profileUnavailable: _result.profileUnavailable,
-          profileFromCache: _result.profileFromCache,
-          authNotFound: _result.authNotFound,
-          authUnavailable: _result.authUnavailable,
-        );
-        _pendingSignature = null;
-        _pendingOperationId = null;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              action == AdminUserSuspensionAction.suspend
-                  ? 'Conta suspensa.'
-                  : 'Conta reativada.',
-            ),
-          ),
-        );
-      }
-    } on Object catch (error) {
-      final terminal = isTerminalAdminOperationFailure(error);
-      final code = error is FirebaseFunctionsException ? error.code : null;
-      setState(() {
-        _actionError = _safeActionError(error);
-        if (terminal) {
-          _pendingSignature = null;
-          _pendingOperationId = null;
-        }
-        if (code == 'permission-denied') _actionsBlocked = true;
-        if (code == 'not-found') {
-          _result = AdminUserDetailsResult(
-            uid: _result.uid,
-            profile: _result.profile,
-            auth: null,
-            profileNotFound: _result.profileNotFound,
-            profileUnavailable: _result.profileUnavailable,
-            profileFromCache: _result.profileFromCache,
-            authNotFound: true,
-            authUnavailable: false,
+        if (response.uid != uid ||
+            response.action != action ||
+            response.disabled != suspending) {
+          throw const FormatException(
+            'A resposta da operação não corresponde à ação solicitada.',
           );
         }
-      });
-      if (code == 'failed-precondition' && mounted) {
-        try {
-          final refreshed = await widget.repository.loadDetails(_result.uid);
-          if (!mounted) return;
-          final previousDisabled = _result.auth?.disabled;
-          setState(() {
-            if (refreshed.auth != null &&
-                refreshed.auth!.disabled != previousDisabled) {
-              _result = refreshed;
-            } else {
-              _actionsBlocked = true;
-            }
-          });
-        } on Object {
-          if (mounted) setState(() => _actionsBlocked = true);
-        }
+        return response;
+      },
+      describe: (error) => describeAdminFailure(
+        error,
+        action: 'a operação',
+        byCode: const <String, String>{
+          'not-found': 'A conta Auth não foi encontrada.',
+          'permission-denied': 'Esta conta não pode ser alterada pelo painel.',
+          'failed-precondition':
+              'A ação não pode ser aplicada: a conta já está nesse estado ou é a sua própria conta administrativa.',
+        },
+      ),
+      onFailure: (code) async {
+        if (code == 'not-found') _result = _result.withAuth(null);
+        if (code == 'failed-precondition') await _reloadAfterConflict();
+      },
+    );
+    if (!mounted || changed == null) return;
+    setState(
+      () => _result = _result.withAuth(
+        _result.auth!.withDisabled(changed.disabled),
+      ),
+    );
+    _announce(suspending ? 'Conta suspensa.' : 'Conta reativada.');
+  }
+
+  /// O servidor recusou porque a conta já está nesse estado: mostra o atual
+  /// ou, se nada mudou, trava as ações.
+  Future<void> _reloadAfterConflict() async {
+    try {
+      final current = await widget.repository.loadDetails(_result.uid);
+      final auth = current.auth;
+      if (auth != null && auth.disabled != _result.auth?.disabled) {
+        _result = current;
+        return;
       }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
+    } on Object {
+      // Sem o estado atual, resta travar.
     }
+    _operation.block();
   }
 
   @override
   Widget build(BuildContext context) {
     final goneMessage = _goneMessage;
-    if (goneMessage != null) return _UserGone(message: goneMessage);
+    if (goneMessage != null) {
+      return AdminGoneCard(
+        icon: Icons.person_off_outlined,
+        message: goneMessage,
+        backLabel: 'Voltar para Usuários',
+        backRoute: '/users',
+      );
+    }
 
     final result = _result;
     final profile = result.profile;
@@ -599,7 +467,11 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (result.profileFromCache) const _UserOfflineBanner(),
+        if (result.profileFromCache)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: AdminOfflineBanner(message: _offlineMessage),
+          ),
         if (result.authUnavailable) const _StatusBanner('Estado indisponível'),
         if (result.authNotFound) const _StatusBanner('Conta não encontrada'),
         if (result.profileNotFound)
@@ -612,7 +484,11 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
               padding: const EdgeInsets.all(24),
               child: Row(
                 children: <Widget>[
-                  _UserAvatar(profile: profile, radius: 32),
+                  AdminAvatar(
+                    name: profile.name,
+                    url: profile.avatarUrl,
+                    radius: 32,
+                  ),
                   const SizedBox(width: 20),
                   Expanded(
                     child: Column(
@@ -629,7 +505,7 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
                           style: TextStyle(color: colors.onSurfaceVariant),
                         ),
                         const SizedBox(height: 8),
-                        _DetailLine(
+                        AdminDetailLine(
                           label: 'Modalidades favoritas',
                           value: _sportsLabel(profile.favoriteSports),
                         ),
@@ -651,30 +527,30 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
                 children: <Widget>[
                   Text('Conta Firebase Auth', style: textTheme.titleLarge),
                   const SizedBox(height: 12),
-                  _DetailLine(label: 'UID', value: auth.uid),
-                  _DetailLine(
+                  AdminDetailLine(label: 'UID', value: auth.uid),
+                  AdminDetailLine(
                     label: 'E-mail principal',
                     value: auth.email ?? 'Não informado',
                   ),
-                  _DetailLine(
+                  AdminDetailLine(
                     label: 'E-mail verificado',
                     value: auth.emailVerified ? 'Sim' : 'Não',
                   ),
-                  _DetailLine(
+                  AdminDetailLine(
                     label: 'Provedores',
                     value: auth.providerIds.isEmpty
                         ? 'Não informado'
                         : auth.providerIds.join(', '),
                   ),
-                  _DetailLine(
+                  AdminDetailLine(
                     label: 'Criação da conta',
-                    value: _dateLabel(auth.createdAt),
+                    value: adminDateTimeLabel(auth.createdAt),
                   ),
-                  _DetailLine(
+                  AdminDetailLine(
                     label: 'Último login',
-                    value: _dateLabel(auth.lastSignInAt),
+                    value: adminDateTimeLabel(auth.lastSignInAt),
                   ),
-                  _DetailLine(
+                  AdminDetailLine(
                     label: 'Estado',
                     value: auth.disabled ? 'Suspensa' : 'Ativa',
                     valueColor: auth.disabled ? colors.error : colors.secondary,
@@ -687,7 +563,7 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
             !result.authUnavailable &&
             !result.profileUnavailable) ...<Widget>[
           const _StatusBanner('Usuário não encontrado'),
-          _DetailLine(label: 'UID', value: result.uid),
+          AdminDetailLine(label: 'UID', value: result.uid),
         ],
         if (eventsRepository != null &&
             (profile != null || auth != null)) ...<Widget>[
@@ -708,12 +584,6 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
     BuildContext context,
     AdminUserAuthDetails? auth,
   ) {
-    final reason = normalizeAdminSuspensionReason(_reasonController.text);
-    final reasonError = !_showReasonError
-        ? null
-        : reason.length < 10 || reason.length > 500
-        ? 'Informe um motivo com 10 a 500 caracteres após normalização.'
-        : null;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final muted = TextStyle(color: colors.onSurfaceVariant);
@@ -730,58 +600,12 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
               style: muted,
             ),
             const SizedBox(height: 20),
-            Semantics(
-              label: 'Motivo obrigatório',
-              textField: true,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: TextField(
-                  controller: _reasonController,
-                  enabled:
-                      !_submitting &&
-                      !_actionsBlocked &&
-                      _pendingOperationId == null,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 500,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    labelText: 'Motivo obrigatório',
-                    hintText: 'Descreva o motivo da ação administrativa',
-                    errorText: reasonError,
-                  ),
-                  onChanged: (_) {
-                    if (_actionError != null || _showReasonError) {
-                      setState(() => _actionError = null);
-                    }
-                  },
-                ),
-              ),
+            AdminReasonField(
+              operation: _operation,
+              hint: 'Descreva o motivo da ação administrativa',
+              blockedMessage:
+                  'A ação está indisponível para esta conta. Recarregue os detalhes antes de tentar novamente.',
             ),
-            if (_actionError != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _actionError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ],
-            if (_actionsBlocked) ...<Widget>[
-              const SizedBox(height: 8),
-              const Text(
-                'A ação está indisponível para esta conta. Recarregue os detalhes antes de tentar novamente.',
-              ),
-            ],
-            if (_submitting) ...<Widget>[
-              const SizedBox(height: 8),
-              Semantics(
-                label: 'Alteração da conta em andamento',
-                liveRegion: true,
-                child: const Text('Aguardando confirmação do servidor…'),
-              ),
-            ],
             if (auth != null) ...<Widget>[
               const SizedBox(height: 16),
               Text('Suspensão', style: textTheme.titleMedium),
@@ -794,7 +618,7 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
                 ),
               ),
               const SizedBox(height: 12),
-              _buildSuspensionButton(colors, auth),
+              _buildSuspensionButton(auth),
               const SizedBox(height: 24),
               const Divider(),
             ],
@@ -811,15 +635,11 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
                 foregroundColor: colors.error,
                 side: BorderSide(color: colors.error),
               ),
-              onPressed: _submitting || _actionsBlocked
-                  ? null
-                  : _requestDeletion,
-              icon: _deleting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.delete_forever_outlined),
+              onPressed: _operation.canStart ? _delete : null,
+              icon: AdminBusyIcon(
+                Icons.delete_forever_outlined,
+                busy: _operation.runs(_deletion),
+              ),
               label: const Text('Excluir conta'),
             ),
           ],
@@ -828,31 +648,28 @@ class _AdminUserDetailsContentState extends State<_AdminUserDetailsContent> {
     );
   }
 
-  Widget _buildSuspensionButton(ColorScheme colors, AdminUserAuthDetails auth) {
+  Widget _buildSuspensionButton(AdminUserAuthDetails auth) {
     final action = auth.disabled
         ? AdminUserSuspensionAction.reactivate
         : AdminUserSuspensionAction.suspend;
     final suspending = action == AdminUserSuspensionAction.suspend;
     return FilledButton.icon(
-      style: suspending
-          ? FilledButton.styleFrom(
-              backgroundColor: colors.error,
-              foregroundColor: colors.onError,
-            )
-          : null,
-      onPressed: _submitting || _actionsBlocked
-          ? null
-          : () => _requestAction(action),
-      icon: _submitting && !_deleting
-          ? const SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(suspending ? Icons.person_off_outlined : Icons.person_outline),
+      style: suspending ? AdminTheme.destructiveButton(context) : null,
+      onPressed: _operation.canStart ? () => _changeSuspension(action) : null,
+      icon: AdminBusyIcon(
+        suspending ? Icons.person_off_outlined : Icons.person_outline,
+        busy: _operation.isRunning && !_operation.runs(_deletion),
+      ),
       label: Text(suspending ? 'Suspender conta' : 'Reativar conta'),
     );
   }
 }
+
+/// Nome da exclusão em [AdminReasonedOperation]; as demais usam o da ação.
+const String _deletion = 'delete';
+
+const String _offlineMessage =
+    'Exibindo dados em cache. Algumas informações Auth podem estar indisponíveis offline.';
 
 const String _accountDeletionConsequences =
     'Apaga de vez a conta de acesso, o perfil com os dados privados, as '
@@ -860,58 +677,6 @@ const String _accountDeletionConsequences =
     'mais entrar. Eventos organizados, participações, mensagens e avaliações '
     'continuam, como na exclusão feita pelo próprio app. A exclusão não pode '
     'ser desfeita.';
-
-String _safeDeletionError(Object error) {
-  if (error is FirebaseFunctionsException) {
-    return switch (error.code) {
-      'not-found' => 'A conta e o perfil já não existem.',
-      'permission-denied' => 'Esta conta não pode ser excluída pelo painel.',
-      'failed-precondition' => 'Você não pode excluir a sua própria conta administrativa.',
-      'invalid-argument' => 'Revise o motivo e tente novamente.',
-      'already-exists' => 'Houve um conflito na identificação da operação. Revise os dados e tente novamente.',
-      _ => 'Não foi possível confirmar a exclusão. Tentar novamente repetirá a mesma solicitação com segurança.',
-    };
-  }
-  return 'Não foi possível confirmar a exclusão. Seus dados foram preservados; tente novamente.';
-}
-
-/// Fim da página de uma conta que não existe mais, excluída aqui ou antes.
-class _UserGone extends StatelessWidget {
-  const _UserGone({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-        child: Column(
-          children: <Widget>[
-            Icon(
-              Icons.person_off_outlined,
-              size: 36,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () => context.go('/users'),
-              icon: const Icon(Icons.arrow_back),
-              label: const Text('Voltar para Usuários'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
 
 /// Os eventos mais recentes que a pessoa organizou, com atalho para cada um
 /// — útil para revisar ou excluir antes de excluir a conta, que os mantém.
@@ -1011,20 +776,6 @@ class _OrganizedEventsCardState extends State<_OrganizedEventsCard> {
   }
 }
 
-String _safeActionError(Object error) {
-  if (error is FirebaseFunctionsException) {
-    return switch (error.code) {
-      'not-found' => 'A conta Auth não foi encontrada.',
-      'permission-denied' => 'Esta conta não pode ser alterada pelo painel.',
-      'failed-precondition' => 'A ação não pode ser aplicada: a conta já está nesse estado ou é a sua própria conta administrativa.',
-      'invalid-argument' => 'Revise o motivo e tente novamente.',
-      'already-exists' => 'Houve um conflito na identificação da operação. Revise os dados e tente novamente.',
-      _ => 'Não foi possível confirmar a operação. Tentar novamente repetirá a mesma solicitação com segurança.',
-    };
-  }
-  return 'Não foi possível confirmar a operação. Seus dados foram preservados; tente novamente.';
-}
-
 class _AdminUserTile extends StatelessWidget {
   const _AdminUserTile({required this.item, required this.onTap});
 
@@ -1049,238 +800,31 @@ class _AdminUserTile extends StatelessWidget {
         AdminStatusTone.neutral,
       ),
     };
-    final pill = AdminStatusPill(label: status, tone: tone);
-    // Em telas estreitas o estado desce para não espremer o nome.
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    return InkWell(
+    return AdminListTile(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
-        child: Row(
-          children: <Widget>[
-            _UserAvatar(profile: profile),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    profile.name.isEmpty ? 'Sem nome' : profile.name,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  Text(
-                    profile.handle.isEmpty ? 'Sem handle' : profile.handle,
-                    style: muted,
-                  ),
-                  if (profile.favoriteSports.isNotEmpty)
-                    Text(
-                      _sportsLabel(profile.favoriteSports),
-                      style: muted.copyWith(fontSize: 13),
-                    ),
-                  if (compact) ...<Widget>[const SizedBox(height: 8), pill],
-                ],
-              ),
-            ),
-            if (!compact) ...<Widget>[const SizedBox(width: 16), pill],
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ],
-        ),
+      leading: AdminAvatar(
+        name: profile.name,
+        url: profile.avatarUrl,
+        radius: 22,
       ),
-    );
-  }
-}
-
-class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({required this.profile, this.radius = 22});
-
-  final AdminUserProfile profile;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final url = Uri.tryParse(profile.avatarUrl);
-    final hasImage =
-        url != null && url.scheme == 'https' && url.host.isNotEmpty;
-    final initials = profile.name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .map((word) => word.characters.first.toUpperCase())
-        .take(2)
-        .join();
-    return CircleAvatar(
-      radius: radius,
-      backgroundImage: hasImage ? NetworkImage(profile.avatarUrl) : null,
-      child: hasImage
-          ? null
-          : initials.isEmpty
-          ? const Icon(Icons.person_outline)
-          : ExcludeSemantics(
-              child: Text(
-                initials,
-                style: TextStyle(
-                  fontFamily: AdminTheme.displayFamily,
-                  fontWeight: FontWeight.w600,
-                  fontSize: radius * 0.8,
-                ),
-              ),
-            ),
-    );
-  }
-}
-
-/// "Rótulo: valor" num só texto selecionável, com o rótulo esmaecido.
-class _DetailLine extends StatelessWidget {
-  const _DetailLine({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
-
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: SelectableText.rich(
-        TextSpan(
-          children: <TextSpan>[
-            TextSpan(
-              text: '$label: ',
-              style: TextStyle(color: colors.onSurfaceVariant),
-            ),
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: valueColor ?? colors.onSurface,
-              ),
-            ),
-          ],
+      pill: AdminStatusPill(label: status, tone: tone),
+      children: <Widget>[
+        Text(
+          profile.name.isEmpty ? 'Sem nome' : profile.name,
+          style: theme.textTheme.titleMedium,
         ),
-      ),
-    );
-  }
-}
-
-class _UsersSkeleton extends StatelessWidget {
-  const _UsersSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final block = Theme.of(context).colorScheme.surfaceContainerHighest;
-    return Semantics(
-      label: 'Carregando usuários',
-      liveRegion: true,
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: <Widget>[
-            const LinearProgressIndicator(),
-            for (var row = 0; row < 4; row++)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: <Widget>[
-                    CircleAvatar(radius: 22, backgroundColor: block),
-                    const SizedBox(width: 16),
-                    Container(
-                      width: 180,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: block,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+        Text(
+          profile.handle.isEmpty ? 'Sem handle' : profile.handle,
+          style: muted,
         ),
-      ),
-    );
-  }
-}
-
-class _UsersEmpty extends StatelessWidget {
-  const _UsersEmpty({
-    required this.exact,
-    required this.notFound,
-    required this.query,
-    this.onClear,
-  });
-
-  final bool exact;
-  final bool notFound;
-  final String query;
-  final VoidCallback? onClear;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: <Widget>[
-          const Icon(Icons.person_search_outlined, size: 40),
-          const SizedBox(height: 8),
+        if (profile.favoriteSports.isNotEmpty)
           Text(
-            exact && notFound
-                ? 'Nenhuma conta encontrada.'
-                : query.trim().isEmpty
-                ? 'Nenhum perfil encontrado.'
-                : 'Nenhum usuário encontrado para esta busca.',
-            textAlign: TextAlign.center,
+            _sportsLabel(profile.favoriteSports),
+            style: muted.copyWith(fontSize: 13),
           ),
-          if (onClear != null) ...<Widget>[
-            const SizedBox(height: 12),
-            TextButton(onPressed: onClear, child: const Text('Limpar busca')),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
-class _UsersError extends StatelessWidget {
-  const _UsersError({
-    required this.onRetry,
-    this.message = 'Não foi possível carregar os usuários.',
-  });
-
-  final VoidCallback onRetry;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => _MessageCard(
-    message: message,
-    action: FilledButton(
-      onPressed: onRetry,
-      child: const Text('Tentar novamente'),
-    ),
-  );
-}
-
-class _UsersInlineError extends StatelessWidget {
-  const _UsersInlineError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => _MessageCard(
-    message: 'Não foi possível carregar esta página de usuários.',
-    action: TextButton(
-      onPressed: onRetry,
-      child: const Text('Tentar novamente'),
-    ),
-  );
+      ],
+    );
+  }
 }
 
 class _StatusBanner extends StatelessWidget {
@@ -1289,62 +833,21 @@ class _StatusBanner extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: const BorderRadius.all(Radius.circular(10)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: <Widget>[
-            Icon(
-              Icons.info_outline,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Semantics(liveRegion: true, child: Text(message))),
-          ],
-        ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AdminNotice(
+        color: colors.surfaceContainerHighest,
+        foreground: colors.onSurface,
+        icon: Icons.info_outline,
+        child: Semantics(liveRegion: true, child: Text(message)),
       ),
-    ),
-  );
-}
-
-class _UserOfflineBanner extends StatelessWidget {
-  const _UserOfflineBanner();
-
-  @override
-  Widget build(BuildContext context) => const _StatusBanner(
-    'Exibindo dados em cache. Algumas informações Auth podem estar indisponíveis offline.',
-  );
-}
-
-class _MessageCard extends StatelessWidget {
-  const _MessageCard({required this.message, required this.action});
-
-  final String message;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: <Widget>[
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          action,
-        ],
-      ),
-    ),
-  );
+    );
+  }
 }
 
 String _sportsLabel(List<String> sports) {
   if (sports.isEmpty) return 'Nenhuma selecionada';
   return sports.map(adminSportLabel).join(', ');
 }
-
-String _dateLabel(DateTime? date) =>
-    date == null ? 'Não informado' : date.toLocal().toString().split('.').first;

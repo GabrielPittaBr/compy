@@ -27,6 +27,26 @@ String normalizeAdminReason(String value) =>
 bool isValidAdminReason(String normalized) =>
     normalized.length >= 10 && normalized.length <= 500;
 
+/// Texto seguro para a tela: nunca repete a mensagem do servidor.
+///
+/// [action] é o que ficou sem confirmação ("a exclusão") e [byCode], o que só
+/// vale para esta operação.
+String describeAdminFailure(
+  Object error, {
+  required String action,
+  Map<String, String> byCode = const <String, String>{},
+}) {
+  if (error is! FirebaseFunctionsException) {
+    return 'Não foi possível confirmar $action. Seus dados foram preservados; tente novamente.';
+  }
+  return byCode[error.code] ??
+      switch (error.code) {
+        'invalid-argument' => 'Revise o motivo e tente novamente.',
+        'already-exists' => 'Houve um conflito na identificação da operação. Revise os dados e tente novamente.',
+        _ => 'Não foi possível confirmar $action. Tentar novamente repetirá a mesma solicitação com segurança.',
+      };
+}
+
 /// Falha em que repetir não adianta: o servidor recusou ou já registrou o
 /// desfecho, então a próxima tentativa recebe um novo id. Nas demais, o id
 /// é reaproveitado para a repetição não duplicar a operação.

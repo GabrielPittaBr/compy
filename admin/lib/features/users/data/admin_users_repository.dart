@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../../core/lists/admin_firestore_paging.dart';
+import '../../../core/lists/admin_paged_list.dart';
+import '../../../core/operations/admin_callables.dart';
 import '../../../core/operations/admin_operations.dart';
 import '../../places/data/admin_places_repository.dart';
 
@@ -67,6 +70,16 @@ class AdminUserAuthDetails {
   final DateTime? createdAt;
   final DateTime? lastSignInAt;
   final bool disabled;
+
+  AdminUserAuthDetails withDisabled(bool disabled) => AdminUserAuthDetails(
+    uid: uid,
+    email: email,
+    emailVerified: emailVerified,
+    providerIds: providerIds,
+    createdAt: createdAt,
+    lastSignInAt: lastSignInAt,
+    disabled: disabled,
+  );
 
   factory AdminUserAuthDetails.fromCallable(Object? value) {
     if (value is! Map) {
@@ -139,29 +152,6 @@ class AdminUserSuspensionResult {
   }
 }
 
-class AdminUserDeletionResult {
-  const AdminUserDeletionResult({required this.uid, required this.completedAt});
-
-  final String uid;
-  final DateTime completedAt;
-
-  factory AdminUserDeletionResult.fromCallable(Object? value) {
-    final completedAt = value is Map && value['completedAt'] is String
-        ? DateTime.tryParse(value['completedAt'] as String)
-        : null;
-    if (value is! Map ||
-        value['uid'] is! String ||
-        (value['uid'] as String).isEmpty ||
-        completedAt == null) {
-      throw const FormatException('Retorno da exclusão de conta inválido.');
-    }
-    return AdminUserDeletionResult(
-      uid: value['uid'] as String,
-      completedAt: completedAt.toUtc(),
-    );
-  }
-}
-
 DateTime? _parseDate(Object? value) =>
     value is String ? DateTime.tryParse(value) : null;
 
@@ -170,20 +160,6 @@ class AdminUserListItem {
 
   final AdminUserProfile profile;
   final AdminUserAuthState authState;
-}
-
-abstract interface class AdminUserCursor {}
-
-class AdminUsersPageSnapshot {
-  const AdminUsersPageSnapshot({
-    required this.items,
-    required this.cursor,
-    required this.isFromCache,
-  });
-
-  final List<AdminUserListItem> items;
-  final AdminUserCursor? cursor;
-  final bool isFromCache;
 }
 
 class AdminUserDetailsResult {
@@ -206,6 +182,20 @@ class AdminUserDetailsResult {
   final bool profileFromCache;
   final bool authNotFound;
   final bool authUnavailable;
+
+  /// O mesmo usuário com o que se soube agora da conta; `null` quer dizer que
+  /// ela não existe mais no Auth.
+  AdminUserDetailsResult withAuth(AdminUserAuthDetails? auth) =>
+      AdminUserDetailsResult(
+        uid: uid,
+        profile: profile,
+        auth: auth,
+        profileNotFound: profileNotFound,
+        profileUnavailable: profileUnavailable,
+        profileFromCache: profileFromCache,
+        authNotFound: auth == null,
+        authUnavailable: false,
+      );
 }
 
 class AdminUsersQueryPlan {
@@ -235,18 +225,15 @@ class AdminUsersQueryPlan {
   }
 }
 
-typedef AdminUsersCallableInvoker = Future<Object?> Function(
-  String functionName,
-  Map<String, Object?> payload,
-);
-
 /// Narrow client boundary for administrative Auth Callables. The injectable
 /// invoker lets tests verify exact function names and whitelisted payloads.
 class AdminUsersCallableClient {
-  AdminUsersCallableClient({this.functions, this.invoker});
+  AdminUsersCallableClient({
+    FirebaseFunctions? functions,
+    AdminCallableInvoker? invoker,
+  }) : _call = AdminCallables(functions: functions, invoker: invoker);
 
-  final FirebaseFunctions? functions;
-  final AdminUsersCallableInvoker? invoker;
+  final AdminCallables _call;
 
   Future<Object?> getAdminUserAuthDetails({String? uid, String? email}) {
     if ((uid == null) == (email == null)) {
@@ -272,13 +259,13 @@ class AdminUsersCallableClient {
       'action': action == AdminUserSuspensionAction.suspend
           ? 'suspend'
           : 'reactivate',
-      'reason': normalizeAdminSuspensionReason(reason),
+      'reason': normalizeAdminReason(reason),
       'operationId': operationId,
     });
     return AdminUserSuspensionResult.fromCallable(response);
   }
 
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
@@ -288,29 +275,16 @@ class AdminUsersCallableClient {
       'reason': normalizeAdminReason(reason),
       'operationId': operationId,
     });
-    return AdminUserDeletionResult.fromCallable(response);
-  }
-
-  Future<Object?> _call(String name, Map<String, Object?> payload) async {
-    final testInvoker = invoker;
-    if (testInvoker != null) return testInvoker(name, payload);
-    final functions =
-        this.functions ??
-        FirebaseFunctions.instanceFor(region: 'southamerica-east1');
-    final result = await functions.httpsCallable(name).call<Object?>(payload);
-    return result.data;
+    return AdminDeletionResult.fromCallable(response, idField: 'uid');
   }
 }
 
-String normalizeAdminSuspensionReason(String value) =>
-    normalizeAdminReason(value);
-
 abstract interface class AdminUsersRepository {
   /// Página de perfis, com o estado da conta ainda em `loading`.
-  Future<AdminUsersPageSnapshot> searchProfiles(
+  Future<AdminListPage<AdminUserListItem>> searchProfiles(
     AdminUserSearchType type,
     String query, {
-    AdminUserCursor? after,
+    AdminPageCursor? after,
   });
 
   /// Estado da conta de cada uid. Separado da busca porque vem de uma Callable,
@@ -333,7 +307,7 @@ abstract interface class AdminUsersRepository {
   });
 
   /// Exclusão definitiva da Conta de Usuário e do Perfil, pela Callable.
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
@@ -353,10 +327,10 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
   final AdminUsersCallableClient _callableClient;
 
   @override
-  Future<AdminUsersPageSnapshot> searchProfiles(
+  Future<AdminListPage<AdminUserListItem>> searchProfiles(
     AdminUserSearchType type,
     String query, {
-    AdminUserCursor? after,
+    AdminPageCursor? after,
   }) async {
     if (type != AdminUserSearchType.name &&
         type != AdminUserSearchType.handle) {
@@ -366,30 +340,17 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
     Query<Map<String, dynamic>> request = _firestore
         .collection('users')
         .orderBy(plan.field);
-    if (plan.prefix.isNotEmpty) {
-      request = request.startAt(<Object?>[plan.prefix]).endAt(<Object?>[
-        '${plan.prefix}\uf8ff',
-      ]);
-    }
-    if (after != null) {
-      if (after is! _FirestoreAdminUserCursor) {
-        throw ArgumentError.value(after, 'after', 'Cursor incompatível.');
-      }
-      request = request.startAfterDocument(after.document);
-    }
-    final result = await request.limit(AdminUsersQueryPlan.pageSize).get();
-    return AdminUsersPageSnapshot(
-      items: <AdminUserListItem>[
-        for (final doc in result.docs)
-          AdminUserListItem(
-            profile: AdminUserProfile.fromDocument(doc.id, doc.data()),
-            authState: AdminUserAuthState.loading,
-          ),
-      ],
-      cursor: result.docs.length == AdminUsersQueryPlan.pageSize
-          ? _FirestoreAdminUserCursor(result.docs.last)
-          : null,
-      isFromCache: result.metadata.isFromCache,
+    if (plan.prefix.isNotEmpty) request = request.startingWith(plan.prefix);
+    final result = await request
+        .continuingFrom(after)
+        .limit(AdminUsersQueryPlan.pageSize)
+        .get();
+    return result.toPage(
+      AdminUsersQueryPlan.pageSize,
+      (uid, data) => AdminUserListItem(
+        profile: AdminUserProfile.fromDocument(uid, data),
+        authState: AdminUserAuthState.loading,
+      ),
     );
   }
 
@@ -482,7 +443,7 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
   );
 
   @override
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
@@ -556,10 +517,4 @@ class _AuthRead {
   final AdminUserAuthDetails? details;
   final bool notFound;
   final bool unavailable;
-}
-
-class _FirestoreAdminUserCursor implements AdminUserCursor {
-  const _FirestoreAdminUserCursor(this.document);
-
-  final DocumentSnapshot<Map<String, dynamic>> document;
 }

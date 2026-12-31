@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
+import 'package:compy_admin/core/operations/admin_callables.dart';
 import 'package:compy_admin/features/events/data/admin_events_repository.dart';
 import 'package:compy_admin/features/users/data/admin_users_repository.dart';
 import 'package:compy_admin/features/users/presentation/admin_users_controller.dart';
@@ -148,12 +150,12 @@ void main() {
         'reason': 'Perfil falso denunciado',
         'operationId': 'a04988af-ccba-4c4e-a0d2-df5c56be31d6',
       });
-      expect(result.uid, 'target-uid');
+      expect(result.id, 'target-uid');
       expect(result.completedAt, DateTime.utc(2026, 10, 23, 12));
       expect(
-        () => AdminUserDeletionResult.fromCallable(<String, Object?>{
+        () => AdminDeletionResult.fromCallable(<String, Object?>{
           'uid': 'target-uid',
-        }),
+        }, idField: 'uid'),
         throwsFormatException,
       );
     });
@@ -208,7 +210,7 @@ void main() {
         final firstCursor = _Cursor('page-1');
         final repo = _FakeUsersRepository()
           ..pages.add(
-            AdminUsersPageSnapshot(
+            AdminListPage<AdminUserListItem>(
               items: <AdminUserListItem>[
                 _item('active', AdminUserAuthState.active),
                 _item('suspended', AdminUserAuthState.suspended),
@@ -220,7 +222,7 @@ void main() {
             ),
           )
           ..pages.add(
-            const AdminUsersPageSnapshot(
+            const AdminListPage<AdminUserListItem>(
               items: <AdminUserListItem>[],
               cursor: null,
               isFromCache: false,
@@ -343,7 +345,7 @@ void main() {
       );
 
       expect(result, isNull);
-      expect(controller.state.exactNotFound, isTrue);
+      expect(controller.exactNotFound, isTrue);
       expect(controller.state.items, isEmpty);
       controller.dispose();
     });
@@ -354,7 +356,7 @@ void main() {
   ) async {
     final repo = _FakeUsersRepository()
       ..pages.add(
-        const AdminUsersPageSnapshot(
+        const AdminListPage<AdminUserListItem>(
           items: <AdminUserListItem>[
             AdminUserListItem(
               profile: AdminUserProfile(
@@ -580,8 +582,8 @@ void main() {
           ..deletionHandler = (uid, reason, operationId) async {
             attempts++;
             if (attempts == 1) throw StateError('transporte interrompido');
-            return AdminUserDeletionResult(
-              uid: uid,
+            return AdminDeletionResult(
+              id: uid,
               completedAt: DateTime.utc(2026, 10, 23),
             );
           };
@@ -1033,8 +1035,8 @@ AdminUserDetailsResult _details(String uid, {bool disabled = false}) =>
       authUnavailable: false,
     );
 
-AdminUsersPageSnapshot _loadingPage(List<String> uids, {String? cursor}) =>
-    AdminUsersPageSnapshot(
+AdminListPage<AdminUserListItem> _loadingPage(List<String> uids, {String? cursor}) =>
+    AdminListPage<AdminUserListItem>(
       items: <AdminUserListItem>[
         for (final uid in uids) _item(uid, AdminUserAuthState.loading),
       ],
@@ -1044,7 +1046,7 @@ AdminUsersPageSnapshot _loadingPage(List<String> uids, {String? cursor}) =>
 
 class _Firestore extends Fake implements FirebaseFirestore {}
 
-class _Cursor implements AdminUserCursor {
+class _Cursor implements AdminPageCursor {
   const _Cursor(this.label);
   final String label;
 }
@@ -1053,11 +1055,11 @@ class _SearchCall {
   const _SearchCall(this.type, this.query, this.after);
   final AdminUserSearchType type;
   final String query;
-  final AdminUserCursor? after;
+  final AdminPageCursor? after;
 }
 
 class _FakeUsersRepository implements AdminUsersRepository {
-  final List<AdminUsersPageSnapshot> pages = <AdminUsersPageSnapshot>[];
+  final List<AdminListPage<AdminUserListItem>> pages = <AdminListPage<AdminUserListItem>>[];
   final List<_SearchCall> searchCalls = <_SearchCall>[];
   final List<(AdminUserSearchType, String)> exactCalls =
       <(AdminUserSearchType, String)>[];
@@ -1065,7 +1067,7 @@ class _FakeUsersRepository implements AdminUsersRepository {
   AdminUserDetailsResult? detailResult;
   final List<_SuspensionCall> suspensionCalls = <_SuspensionCall>[];
   final List<_DeletionCall> deletionCalls = <_DeletionCall>[];
-  Future<AdminUserDeletionResult> Function(
+  Future<AdminDeletionResult> Function(
     String uid,
     String reason,
     String operationId,
@@ -1112,7 +1114,7 @@ class _FakeUsersRepository implements AdminUsersRepository {
   }
 
   @override
-  Future<AdminUserDeletionResult> deleteUserAccount({
+  Future<AdminDeletionResult> deleteUserAccount({
     required String uid,
     required String reason,
     required String operationId,
@@ -1120,20 +1122,20 @@ class _FakeUsersRepository implements AdminUsersRepository {
     deletionCalls.add(_DeletionCall(uid, reason, operationId));
     final handler = deletionHandler;
     if (handler != null) return handler(uid, reason, operationId);
-    return Future<AdminUserDeletionResult>.value(
-      AdminUserDeletionResult(uid: uid, completedAt: DateTime.utc(2026, 10, 23)),
+    return Future<AdminDeletionResult>.value(
+      AdminDeletionResult(id: uid, completedAt: DateTime.utc(2026, 10, 23)),
     );
   }
 
   @override
-  Future<AdminUsersPageSnapshot> searchProfiles(
+  Future<AdminListPage<AdminUserListItem>> searchProfiles(
     AdminUserSearchType type,
     String query, {
-    AdminUserCursor? after,
+    AdminPageCursor? after,
   }) async {
     searchCalls.add(_SearchCall(type, query, after));
     if (pages.isEmpty) {
-      return const AdminUsersPageSnapshot(
+      return const AdminListPage<AdminUserListItem>(
         items: <AdminUserListItem>[],
         cursor: null,
         isFromCache: false,

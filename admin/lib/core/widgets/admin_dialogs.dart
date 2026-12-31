@@ -1,5 +1,37 @@
 import 'package:flutter/material.dart';
 
+import '../theme/admin_theme.dart';
+
+/// Pergunta antes de uma ação. `true` só quando a pessoa confirma.
+Future<bool> confirmAdminAction(
+  BuildContext context, {
+  required String title,
+  required Widget content,
+  required String confirmLabel,
+  String cancelLabel = 'Cancelar',
+  bool destructive = false,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: content,
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(cancelLabel),
+        ),
+        FilledButton(
+          style: destructive ? AdminTheme.destructiveButton(context) : null,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
 /// Confirmação das exclusões definitivas do painel.
 ///
 /// Mostra o alvo e o motivo, explica o que some e o que fica, e só libera o
@@ -45,7 +77,6 @@ class _AdminDeletionDialogState extends State<_AdminDeletionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return AlertDialog(
       title: Text(widget.title),
       content: ConstrainedBox(
@@ -82,10 +113,7 @@ class _AdminDeletionDialogState extends State<_AdminDeletionDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: colors.error,
-            foregroundColor: colors.onError,
-          ),
+          style: AdminTheme.destructiveButton(context),
           onPressed: _acknowledged
               ? () => Navigator.of(context).pop(true)
               : null,

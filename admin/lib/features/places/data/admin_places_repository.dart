@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../core/lists/admin_firestore_paging.dart';
+import '../../../core/lists/admin_paged_list.dart';
 import 'admin_place_model.dart';
 
 enum AdminPlaceStatusFilter { all, active, inactive }
@@ -72,8 +74,6 @@ class AdminPlacesQueryPlan {
       );
 }
 
-abstract interface class AdminPlaceCursor {}
-
 class AdminPlaceSummary {
   const AdminPlaceSummary({
     required this.id,
@@ -121,18 +121,6 @@ class AdminPlaceSummary {
   }
 }
 
-class AdminPlacesPageSnapshot {
-  const AdminPlacesPageSnapshot({
-    required this.places,
-    required this.cursor,
-    required this.isFromCache,
-  });
-
-  final List<AdminPlaceSummary> places;
-  final AdminPlaceCursor? cursor;
-  final bool isFromCache;
-}
-
 class AdminPlacesCollectionSnapshot {
   const AdminPlacesCollectionSnapshot({
     required this.places,
@@ -144,9 +132,9 @@ class AdminPlacesCollectionSnapshot {
 }
 
 abstract interface class AdminPlacesRepository {
-  Stream<AdminPlacesPageSnapshot> watchPage(
+  Stream<AdminListPage<AdminPlaceSummary>> watchPage(
     AdminPlacesFilters filters, {
-    AdminPlaceCursor? after,
+    AdminPageCursor? after,
   });
 
   /// Todos os locais que batem com [filters], completos e sem paginação: o
@@ -214,52 +202,25 @@ class FirebaseAdminPlacesRepository implements AdminPlacesRepository {
       query = query.where('address.cityLower', isEqualTo: plan.cityLower);
     }
     query = query.orderBy('nameLower');
-    if (plan.namePrefix.isNotEmpty) {
-      query = query.startAt(<Object?>[plan.namePrefix]).endAt(<Object?>[
-        '${plan.namePrefix}\uf8ff',
-      ]);
-    }
-    return query;
+    return plan.namePrefix.isEmpty
+        ? query
+        : query.startingWith(plan.namePrefix);
   }
 
   @override
-  Stream<AdminPlacesPageSnapshot> watchPage(
+  Stream<AdminListPage<AdminPlaceSummary>> watchPage(
     AdminPlacesFilters filters, {
-    AdminPlaceCursor? after,
-  }) {
-    var query = _filteredQuery(filters);
-    if (after != null) {
-      if (after is! _FirestoreAdminPlaceCursor) {
-        throw ArgumentError.value(
-          after,
-          'after',
-          'Cursor de outra implementação.',
-        );
-      }
-      query = query.startAfterDocument(after.document);
-    }
-    return query
-        .limit(AdminPlacesQueryPlan.pageSize)
-        .snapshots(includeMetadataChanges: true)
-        .map((snapshot) {
-          final places = snapshot.docs
-              .map(
-                (document) => AdminPlaceSummary.fromDocument(
-                  document.id,
-                  document.data(),
-                ),
-              )
-              .toList(growable: false);
-          final cursor = snapshot.docs.length == AdminPlacesQueryPlan.pageSize
-              ? _FirestoreAdminPlaceCursor(snapshot.docs.last)
-              : null;
-          return AdminPlacesPageSnapshot(
-            places: places,
-            cursor: cursor,
-            isFromCache: snapshot.metadata.isFromCache,
-          );
-        });
-  }
+    AdminPageCursor? after,
+  }) => _filteredQuery(filters)
+      .continuingFrom(after)
+      .limit(AdminPlacesQueryPlan.pageSize)
+      .snapshots(includeMetadataChanges: true)
+      .map(
+        (snapshot) => snapshot.toPage(
+          AdminPlacesQueryPlan.pageSize,
+          AdminPlaceSummary.fromDocument,
+        ),
+      );
 
   @override
   Stream<AdminPlacesCollectionSnapshot> watchAll(AdminPlacesFilters filters) =>
@@ -319,37 +280,16 @@ class FirebaseAdminPlacesRepository implements AdminPlacesRepository {
     String id,
     AdminPlaceDraft draft, {
     required Timestamp expectedUpdatedAt,
-  }) async {
+  }) {
     final fields = draft.toFirestoreFields();
-    final reference = _firestore.collection('places').doc(id);
-    await _firestore.runTransaction<void>((transaction) async {
-      final snapshot = await transaction.get(reference);
-      if (!snapshot.exists) {
-        throw const AdminPlaceOperationError(
-          AdminPlaceOperationErrorCode.notFound,
-        );
-      }
-      final data = snapshot.data();
-      final currentUpdatedAt = data?['updatedAt'];
-      if (currentUpdatedAt is! Timestamp) {
-        throw const AdminPlaceOperationError(
-          AdminPlaceOperationErrorCode.malformedDocument,
-        );
-      }
-      if (!_sameTimestamp(currentUpdatedAt, expectedUpdatedAt)) {
-        throw const AdminPlaceOperationError(
-          AdminPlaceOperationErrorCode.conflict,
-        );
-      }
-      final updateFields = <String, Object?>{
+    return _updateIfUnchanged(
+      id,
+      expectedUpdatedAt,
+      (_) => <String, Object?>{
         ...fields,
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (draft.accessType != 'private') {
-        updateFields['contactPhone'] = FieldValue.delete();
-      }
-      transaction.update(reference, updateFields);
-    });
+        if (draft.accessType != 'private') 'contactPhone': FieldValue.delete(),
+      },
+    );
   }
 
   @override
@@ -357,52 +297,58 @@ class FirebaseAdminPlacesRepository implements AdminPlacesRepository {
     String id,
     String status, {
     required Timestamp expectedUpdatedAt,
-  }) async {
-    if (status != 'active' && status != 'inactive') {
-      throw ArgumentError.value(status, 'status');
-    }
-    final reference = _firestore.collection('places').doc(id);
-    await _firestore.runTransaction<void>((transaction) async {
-      final snapshot = await transaction.get(reference);
-      if (!snapshot.exists) {
-        throw const AdminPlaceOperationError(
-          AdminPlaceOperationErrorCode.notFound,
-        );
-      }
-      final data = snapshot.data();
-      final currentUpdatedAt = data?['updatedAt'];
-      final currentStatus = data?['status'];
-      if (currentUpdatedAt is! Timestamp ||
-          (currentStatus != 'active' && currentStatus != 'inactive')) {
+  }) {
+    if (!_isStatus(status)) throw ArgumentError.value(status, 'status');
+    return _updateIfUnchanged(id, expectedUpdatedAt, (current) {
+      if (!_isStatus(current['status'])) {
         throw const AdminPlaceOperationError(
           AdminPlaceOperationErrorCode.malformedDocument,
         );
       }
-      if (!_sameTimestamp(currentUpdatedAt, expectedUpdatedAt)) {
-        throw const AdminPlaceOperationError(
-          AdminPlaceOperationErrorCode.conflict,
-        );
-      }
-      if (currentStatus == status) {
+      if (current['status'] == status) {
         throw const AdminPlaceOperationError(
           AdminPlaceOperationErrorCode.alreadyInState,
         );
       }
+      return <String, Object?>{'status': status};
+    });
+  }
+
+  static bool _isStatus(Object? value) =>
+      value == 'active' || value == 'inactive';
+
+  /// Grava [changes] só se ninguém mudou o local desde [expectedUpdatedAt],
+  /// quando ele foi lido.
+  Future<void> _updateIfUnchanged(
+    String id,
+    Timestamp expectedUpdatedAt,
+    Map<String, Object?> Function(Map<String, dynamic> current) changes,
+  ) {
+    final reference = _firestore.collection('places').doc(id);
+    return _firestore.runTransaction<void>((transaction) async {
+      final current = (await transaction.get(reference)).data();
+      if (current == null) {
+        throw const AdminPlaceOperationError(
+          AdminPlaceOperationErrorCode.notFound,
+        );
+      }
+      final updatedAt = current['updatedAt'];
+      if (updatedAt is! Timestamp) {
+        throw const AdminPlaceOperationError(
+          AdminPlaceOperationErrorCode.malformedDocument,
+        );
+      }
+      if (updatedAt != expectedUpdatedAt) {
+        throw const AdminPlaceOperationError(
+          AdminPlaceOperationErrorCode.conflict,
+        );
+      }
       transaction.update(reference, <String, Object?>{
-        'status': status,
+        ...changes(current),
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
   }
-}
-
-bool _sameTimestamp(Timestamp left, Timestamp right) =>
-    left.seconds == right.seconds && left.nanoseconds == right.nanoseconds;
-
-class _FirestoreAdminPlaceCursor implements AdminPlaceCursor {
-  const _FirestoreAdminPlaceCursor(this.document);
-
-  final DocumentSnapshot<Map<String, dynamic>> document;
 }
 
 String normalizeAdminSearch(String value) {

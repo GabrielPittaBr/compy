@@ -10,6 +10,15 @@ abstract final class AdminTheme {
     FontFeature.tabularFigures(),
   ];
 
+  /// Botão cheio das ações que tiram algo do ar ou apagam dados.
+  static ButtonStyle destructiveButton(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return FilledButton.styleFrom(
+      backgroundColor: colors.error,
+      foregroundColor: colors.onError,
+    );
+  }
+
   static ThemeData get light {
     const colorScheme = ColorScheme.light(
       primary: AdminColors.primary,

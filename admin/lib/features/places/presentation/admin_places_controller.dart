@@ -2,66 +2,29 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/lists/admin_paged_list.dart';
 import '../data/admin_place_model.dart';
 import '../data/admin_places_repository.dart';
-
-class AdminPlacesListState {
-  const AdminPlacesListState({
-    required this.filters,
-    this.places = const <AdminPlaceSummary>[],
-    this.isLoading = true,
-    this.isLoadingMore = false,
-    this.isFromCache = false,
-    this.hasMore = false,
-    this.error,
-  });
-
-  final AdminPlacesFilters filters;
-  final List<AdminPlaceSummary> places;
-  final bool isLoading;
-  final bool isLoadingMore;
-  final bool isFromCache;
-  final bool hasMore;
-  final Object? error;
-
-  AdminPlacesListState copyWith({
-    AdminPlacesFilters? filters,
-    List<AdminPlaceSummary>? places,
-    bool? isLoading,
-    bool? isLoadingMore,
-    bool? isFromCache,
-    bool? hasMore,
-    Object? error,
-    bool clearError = false,
-  }) => AdminPlacesListState(
-    filters: filters ?? this.filters,
-    places: places ?? this.places,
-    isLoading: isLoading ?? this.isLoading,
-    isLoadingMore: isLoadingMore ?? this.isLoadingMore,
-    isFromCache: isFromCache ?? this.isFromCache,
-    hasMore: hasMore ?? this.hasMore,
-    error: clearError ? null : error ?? this.error,
-  );
-}
 
 class AdminPlacesController extends ChangeNotifier {
   AdminPlacesController(
     this._repository, {
     AdminPlaceStatusFilter initialStatus = AdminPlaceStatusFilter.all,
-  }) : _state = AdminPlacesListState(
-         filters: AdminPlacesFilters(status: initialStatus),
-       );
+  }) : _filters = AdminPlacesFilters(status: initialStatus);
 
-  static const int pageSize = FirebaseAdminPlacesRepository.pageSize;
   final AdminPlacesRepository _repository;
-  AdminPlacesListState _state;
-  final List<StreamSubscription<AdminPlacesPageSnapshot>?> _subscriptions =
-      <StreamSubscription<AdminPlacesPageSnapshot>?>[];
-  final List<AdminPlacesPageSnapshot?> _pages = <AdminPlacesPageSnapshot?>[];
+  AdminPlacesFilters _filters;
+  AdminPagedState<AdminPlaceSummary> _state =
+      const AdminPagedState<AdminPlaceSummary>();
+  final List<StreamSubscription<AdminListPage<AdminPlaceSummary>>?>
+  _subscriptions = <StreamSubscription<AdminListPage<AdminPlaceSummary>>?>[];
+  final List<AdminListPage<AdminPlaceSummary>?> _pages =
+      <AdminListPage<AdminPlaceSummary>?>[];
   int _generation = 0;
   bool _started = false;
 
-  AdminPlacesListState get state => _state;
+  AdminPlacesFilters get filters => _filters;
+  AdminPagedState<AdminPlaceSummary> get state => _state;
 
   void start() {
     if (_started) return;
@@ -70,21 +33,18 @@ class AdminPlacesController extends ChangeNotifier {
   }
 
   void updateFilters(AdminPlacesFilters filters) {
-    if (filters == _state.filters) return;
-    _state = AdminPlacesListState(filters: filters);
-    notifyListeners();
+    if (filters == _filters) return;
+    _filters = filters;
     _watchFirstPage();
   }
 
   void retry() => _watchFirstPage();
 
   void loadNextPage() {
-    if (_state.isLoadingMore || !_state.hasMore || _pages.isEmpty) return;
-    final cursor = _pages.last?.cursor;
-    if (cursor == null) return;
+    final cursor = _state.cursor;
+    if (cursor == null || _state.isLoadingMore) return;
     final index = _pages.length;
-    _state = _state.copyWith(isLoadingMore: true, clearError: true);
-    notifyListeners();
+    _show(_state.loadingMore());
     _watchPage(index, cursor, _generation);
   }
 
@@ -94,31 +54,23 @@ class AdminPlacesController extends ChangeNotifier {
     _cancelPages();
     _pages.clear();
     _subscriptions.clear();
-    _state = _state.copyWith(
-      places: const <AdminPlaceSummary>[],
-      isLoading: true,
-      isLoadingMore: false,
-      isFromCache: false,
-      hasMore: false,
-      clearError: true,
-    );
-    notifyListeners();
+    _show(const AdminPagedState<AdminPlaceSummary>());
     _watchPage(0, null, generation);
   }
 
-  void _watchPage(int index, AdminPlaceCursor? cursor, int generation) {
+  void _watchPage(int index, AdminPageCursor? cursor, int generation) {
     while (_subscriptions.length <= index) {
       _subscriptions.add(null);
       _pages.add(null);
     }
     _subscriptions[index] = _repository
-        .watchPage(_state.filters, after: cursor)
+        .watchPage(_filters, after: cursor)
         .listen(
           (page) {
             if (generation != _generation) return;
             final previous = _pages[index];
             if (previous != null &&
-                !_sameQueryPosition(previous.places, page.places)) {
+                !_sameQueryPosition(previous.items, page.items)) {
               // Mudança de ordenação ou membership invalida cursores posteriores.
               // Reinicia a partir da primeira página para não ocultar/duplicar itens.
               _watchFirstPage();
@@ -129,32 +81,29 @@ class AdminPlacesController extends ChangeNotifier {
           },
           onError: (Object error) {
             if (generation != _generation) return;
-            _state = _state.copyWith(
-              isLoading: false,
-              isLoadingMore: false,
-              error: error,
-            );
-            notifyListeners();
+            _show(_state.failed(error));
           },
         );
   }
 
   void _publishPages() {
-    final pages = _pages.whereType<AdminPlacesPageSnapshot>().toList();
-    final byId = <String, AdminPlaceSummary>{};
-    for (final page in pages) {
-      for (final place in page.places) {
-        byId[place.id] = place;
-      }
-    }
-    _state = _state.copyWith(
-      places: List<AdminPlaceSummary>.unmodifiable(byId.values),
-      isLoading: false,
-      isLoadingMore: false,
-      isFromCache: pages.any((page) => page.isFromCache),
-      hasMore: pages.isNotEmpty && pages.last.cursor != null,
-      clearError: true,
+    final pages = _pages.whereType<AdminListPage<AdminPlaceSummary>>().toList();
+    final byId = <String, AdminPlaceSummary>{
+      for (final page in pages)
+        for (final place in page.items) place.id: place,
+    };
+    _show(
+      AdminPagedState<AdminPlaceSummary>(
+        items: List<AdminPlaceSummary>.unmodifiable(byId.values),
+        isLoading: false,
+        isFromCache: pages.any((page) => page.isFromCache),
+        cursor: pages.lastOrNull?.cursor,
+      ),
     );
+  }
+
+  void _show(AdminPagedState<AdminPlaceSummary> state) {
+    _state = state;
     notifyListeners();
   }
 

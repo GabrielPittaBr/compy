@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../../core/lists/admin_firestore_paging.dart';
+import '../../../core/lists/admin_paged_list.dart';
+import '../../../core/operations/admin_callables.dart';
 import '../../../core/operations/admin_operations.dart';
 
 /// Fase do Evento Esportivo. Não é gravada: deriva do relógio, como no app.
@@ -214,55 +217,10 @@ class AdminEventsQueryPlan {
       );
 }
 
-abstract interface class AdminEventCursor {}
-
-class AdminEventsPageSnapshot {
-  const AdminEventsPageSnapshot({
-    required this.events,
-    required this.cursor,
-    required this.isFromCache,
-  });
-
-  final List<AdminEventRecord> events;
-  final AdminEventCursor? cursor;
-  final bool isFromCache;
-}
-
-class AdminEventDeletionResult {
-  const AdminEventDeletionResult({
-    required this.eventId,
-    required this.completedAt,
-  });
-
-  final String eventId;
-  final DateTime completedAt;
-
-  factory AdminEventDeletionResult.fromCallable(Object? value) {
-    final completedAt = value is Map && value['completedAt'] is String
-        ? DateTime.tryParse(value['completedAt'] as String)
-        : null;
-    if (value is! Map ||
-        value['eventId'] is! String ||
-        (value['eventId'] as String).isEmpty ||
-        completedAt == null) {
-      throw const FormatException('Retorno da exclusão de evento inválido.');
-    }
-    return AdminEventDeletionResult(
-      eventId: value['eventId'] as String,
-      completedAt: completedAt.toUtc(),
-    );
-  }
-}
-
-typedef AdminEventsCallableInvoker = Future<Object?> Function(
-  String functionName,
-  Map<String, Object?> payload,
-);
-
 abstract interface class AdminEventsRepository {
-  Future<AdminEventsPageSnapshot> searchEvents(
+  Future<AdminListPage<AdminEventRecord>> searchEvents(
     AdminEventsFilters filters, {
-    AdminEventCursor? after,
+    AdminPageCursor? after,
   });
 
   /// `null` quando o evento não existe.
@@ -275,7 +233,7 @@ abstract interface class AdminEventsRepository {
     int limit = AdminEventsQueryPlan.pageSize,
   });
 
-  Future<AdminEventDeletionResult> deleteEvent({
+  Future<AdminDeletionResult> deleteEvent({
     required String eventId,
     required String reason,
     required String operationId,
@@ -286,17 +244,14 @@ class FirebaseAdminEventsRepository implements AdminEventsRepository {
   FirebaseAdminEventsRepository({
     FirebaseFirestore? firestore,
     FirebaseFunctions? functions,
-    this.invoker,
+    AdminCallableInvoker? invoker,
   }) : _injectedFirestore = firestore,
-       _injectedFunctions = functions;
+       _callables = AdminCallables(functions: functions, invoker: invoker);
 
   final FirebaseFirestore? _injectedFirestore;
-  final FirebaseFunctions? _injectedFunctions;
+  final AdminCallables _callables;
 
-  /// Substitui a Callable nos testes, que conferem nome e payload exatos.
-  final AdminEventsCallableInvoker? invoker;
-
-  // Resolvidos só no uso: o router cria o repositório antes de qualquer
+  // Resolvido só no uso: o router cria o repositório antes de qualquer
   // leitura, e os testes de tela não inicializam o Firebase.
   FirebaseFirestore get _firestore =>
       _injectedFirestore ?? FirebaseFirestore.instance;
@@ -304,9 +259,9 @@ class FirebaseAdminEventsRepository implements AdminEventsRepository {
       _firestore.collection('events');
 
   @override
-  Future<AdminEventsPageSnapshot> searchEvents(
+  Future<AdminListPage<AdminEventRecord>> searchEvents(
     AdminEventsFilters filters, {
-    AdminEventCursor? after,
+    AdminPageCursor? after,
   }) async {
     final plan = AdminEventsQueryPlan.fromFilters(filters);
     Query<Map<String, dynamic>> query = _events;
@@ -314,28 +269,17 @@ class FirebaseAdminEventsRepository implements AdminEventsRepository {
       query = query.where('sport', isEqualTo: plan.sport);
     }
     if (plan.ordersByTitle) {
-      query = query
-          .orderBy('titleLower')
-          .startAt(<Object?>[plan.titlePrefix])
-          .endAt(<Object?>['${plan.titlePrefix}']);
+      query = query.orderBy('titleLower').startingWith(plan.titlePrefix);
     } else {
       query = query.orderBy('dateTime', descending: true);
     }
-    if (after != null) {
-      if (after is! _FirestoreAdminEventCursor) {
-        throw ArgumentError.value(after, 'after', 'Cursor incompatível.');
-      }
-      query = query.startAfterDocument(after.document);
-    }
-    final result = await query.limit(AdminEventsQueryPlan.pageSize).get();
-    return AdminEventsPageSnapshot(
-      events: result.docs
-          .map((doc) => AdminEventRecord.fromDocument(doc.id, doc.data()))
-          .toList(growable: false),
-      cursor: result.docs.length == AdminEventsQueryPlan.pageSize
-          ? _FirestoreAdminEventCursor(result.docs.last)
-          : null,
-      isFromCache: result.metadata.isFromCache,
+    final result = await query
+        .continuingFrom(after)
+        .limit(AdminEventsQueryPlan.pageSize)
+        .get();
+    return result.toPage(
+      AdminEventsQueryPlan.pageSize,
+      AdminEventRecord.fromDocument,
     );
   }
 
@@ -364,34 +308,16 @@ class FirebaseAdminEventsRepository implements AdminEventsRepository {
   }
 
   @override
-  Future<AdminEventDeletionResult> deleteEvent({
+  Future<AdminDeletionResult> deleteEvent({
     required String eventId,
     required String reason,
     required String operationId,
-  }) async {
-    final payload = <String, Object?>{
+  }) async => AdminDeletionResult.fromCallable(
+    await _callables('deleteEvent', <String, Object?>{
       'eventId': eventId,
       'reason': normalizeAdminReason(reason),
       'operationId': operationId,
-    };
-    final testInvoker = invoker;
-    final Object? response;
-    if (testInvoker != null) {
-      response = await testInvoker('deleteEvent', payload);
-    } else {
-      final functions =
-          _injectedFunctions ??
-          FirebaseFunctions.instanceFor(region: 'southamerica-east1');
-      response =
-          (await functions.httpsCallable('deleteEvent').call<Object?>(payload))
-              .data;
-    }
-    return AdminEventDeletionResult.fromCallable(response);
-  }
-}
-
-class _FirestoreAdminEventCursor implements AdminEventCursor {
-  const _FirestoreAdminEventCursor(this.document);
-
-  final DocumentSnapshot<Map<String, dynamic>> document;
+    }),
+    idField: 'eventId',
+  );
 }
