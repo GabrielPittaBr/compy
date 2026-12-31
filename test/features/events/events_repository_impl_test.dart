@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mvp_compy/features/events/data/datasources/events_remote_datasource.dart';
 import 'package:mvp_compy/features/events/data/datasources/in_memory_events_store.dart';
 import 'package:mvp_compy/features/events/data/repositories/events_repository_impl.dart';
 import 'package:mvp_compy/features/events/domain/entities/events_filter.dart';
@@ -13,6 +14,14 @@ import 'package:mvp_compy/shared/models/user_summary.dart';
 /// encerrados fora das listas (tarefa 14), um evento de data fixa no passado
 /// sumiria de todas elas.
 final _agora = DateTime.now();
+
+/// Só sabe participar: qualquer outra ida ao servidor estoura.
+class _SoParticipa extends Fake implements EventsRemoteDataSource {
+  final List<String> participou = <String>[];
+  @override
+  Future<void> join(String eventId, Map<String, dynamic> user) async =>
+      participou.add('$eventId ${user['id']}');
+}
 
 void main() {
   // `_remote == null` força o ramo mock (InMemoryEventsStore), sem Firebase.
@@ -206,6 +215,12 @@ void main() {
         (await repo.fetchJoinedBy(uid)).map((e) => e.id),
         contains('evt_p1'),
       );
+    });
+
+    test('participar é uma transação só, sem reler o evento', () async {
+      final remoto = _SoParticipa();
+      await EventsRepositoryImpl(remoto).joinEvent('evt_1', _usuario('ana'));
+      expect(remoto.participou, <String>['evt_1 ana']);
     });
 
     test('trocar nome e avatar não tira o usuário da própria seção', () async {

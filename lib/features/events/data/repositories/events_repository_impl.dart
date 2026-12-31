@@ -205,7 +205,7 @@ class EventsRepositoryImpl implements EventsRepository {
   }
 
   @override
-  Future<Event> joinEvent(String eventId, UserSummary user) async {
+  Future<void> joinEvent(String eventId, UserSummary user) async {
     if (!kUseFirebaseRepos || _remote == null) {
       final store = InMemoryEventsStore.instance;
       final current = store.getById(eventId);
@@ -213,16 +213,13 @@ class EventsRepositoryImpl implements EventsRepository {
         throw StateError('Evento $eventId não encontrado');
       }
       if (current.isFull) throw const EventFullException();
-      return store.join(eventId, user);
+      store.join(eventId, user);
+      return;
     }
 
     // Firestore: a transação do datasource valida vagas e registra o
     // UserSummary real do usuário autenticado atomicamente (RN-05).
     await _remote.join(eventId, user.toMap());
-
-    // Re-fetch para retornar o estado atualizado.
-    final updated = await _remote.fetchById(eventId);
-    return Event.fromMap(updated.id, updated.data()!);
   }
 
   @override
