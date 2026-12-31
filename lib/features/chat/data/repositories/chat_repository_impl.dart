@@ -123,6 +123,12 @@ class ChatRepositoryImpl implements ChatRepository {
       return conversationId;
     }
 
+    // Conversa que já passou por este aparelho abre sem esperar a rede; a sala
+    // acompanha o documento e cuida do que tiver mudado nele.
+    if (await _remote.isConversationStored(conversationId)) {
+      return conversationId;
+    }
+
     // Confirmar a ausência antes de criar não é zelo: o `set` de criação
     // sobre uma conversa que já existe **passa** pelas regras quando membros e
     // resumos chegam idênticos (o `diff()` não acusa campo cujo valor não
@@ -133,19 +139,18 @@ class ChatRepositoryImpl implements ChatRepository {
     final existing = await fetchConversation(conversationId, me.id);
     if (existing != null) return conversationId;
 
-    await _remote.createConversation(
+    final created = await _remote.createConversation(
       conversationId: conversationId,
       memberSummaries: <String, dynamic>{
         me.id: me.toMap(),
         peer.id: peer.toMap(),
       },
     );
-    // A criação engole `permission-denied` por causa da corrida dos dois
-    // lados criando juntos. Desde a LGPD (chore/lgpd) ela também é a
-    // resposta de `canTalk`: bloqueio, ou alguém de 16 ou 17 anos sem
-    // amizade. Se depois da criação a conversa não existe para mim, não foi
-    // corrida.
-    if (await fetchConversation(conversationId, me.id) == null) {
+    // A recusa pode ser a corrida dos dois lados criando juntos. Desde a LGPD
+    // (chore/lgpd) ela também é a resposta de `canTalk`: bloqueio, ou alguém
+    // de 16 ou 17 anos sem amizade. Se a conversa não existe para mim, não
+    // foi corrida.
+    if (!created && await fetchConversation(conversationId, me.id) == null) {
       throw const ConversationNotAllowedException();
     }
     return conversationId;

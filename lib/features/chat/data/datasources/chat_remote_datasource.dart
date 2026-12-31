@@ -65,6 +65,20 @@ class ChatRemoteDataSource {
     return _firestore.collection('conversations').doc(conversationId).get();
   }
 
+  /// Se a conversa está na cópia que o Firestore guarda no aparelho. Não vai
+  /// à rede: `false` quer dizer "não sei", e não "não existe".
+  Future<bool> isConversationStored(String conversationId) async {
+    try {
+      final doc = await _firestore
+          .collection('conversations')
+          .doc(conversationId)
+          .get(const GetOptions(source: Source.cache));
+      return doc.exists;
+    } on FirebaseException {
+      return false;
+    }
+  }
+
   /// As [limit] mensagens mais recentes, ao vivo (RNF02), da mais recente
   /// para a mais antiga.
   ///
@@ -101,7 +115,9 @@ class ChatRemoteDataSource {
           .doc(conversationId)
           .collection('messages');
 
-  /// Cria `conversations/{conversationId}`.
+  /// Cria `conversations/{conversationId}`. Devolve `false` se as regras
+  /// recusarem: a conversa pode já existir ou não ser permitida, e quem chama
+  /// é que confere.
   ///
   /// **Só chamar depois de confirmar que a conversa não existe** — quem faz
   /// isso é o repositório. Este `set` não é inofensivo sobre documento
@@ -110,7 +126,7 @@ class ChatRemoteDataSource {
   ///
   /// `memberSummaries` precisa nascer aqui: a regra de update proíbe alterá-lo
   /// depois, então não há segunda chance de preencher nome e avatar.
-  Future<void> createConversation({
+  Future<bool> createConversation({
     required String conversationId,
     required Map<String, dynamic> memberSummaries,
   }) async {
@@ -125,11 +141,13 @@ class ChatRemoteDataSource {
           'unreadCounts': <String, Object?>{for (final uid in members) uid: 0},
         },
       );
+      return true;
     } on FirebaseException catch (e) {
       // Os dois lados criando ao mesmo tempo: o perdedor da corrida tenta
-      // gravar membros diferentes dos que já estão lá e é recusado. O
-      // documento existe, que é o que importa para seguir.
-      if (e.code == 'permission-denied' || e.code == 'already-exists') return;
+      // gravar membros diferentes dos que já estão lá e é recusado.
+      if (e.code == 'permission-denied' || e.code == 'already-exists') {
+        return false;
+      }
       rethrow;
     }
   }
