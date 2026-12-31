@@ -9,8 +9,10 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../../../shared/widgets/app_network_image.dart';
 import '../../../../shared/widgets/primary_button.dart';
+import '../auth_errors.dart';
 import '../providers/auth_providers.dart';
 import '../widgets/auth_text_field.dart';
 
@@ -69,23 +71,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
 
-    ref.listen(authControllerProvider, (_, next) {
-      next.whenOrNull(
-        error: (e, _) {
-          if (_showEmailForm && isInvalidCredentialError(e)) {
-            setState(() => _failedLogin =
-                (_emailController.text, _passwordController.text));
-            return;
-          }
-          final msg = firebaseAuthErrorMessage(e);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(msg),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        },
-      );
+    showAuthErrors(context, ref, handled: (error) {
+      if (!_showEmailForm || !isInvalidCredentialError(error)) return false;
+      setState(() => _failedLogin =
+          (_emailController.text, _passwordController.text));
+      return true;
     });
 
     final bool isLoading = authState.isLoading;
@@ -239,12 +229,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
       );
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(firebaseAuthErrorMessage(e)),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      messenger.showError(firebaseAuthErrorMessage(e));
     }
   }
 

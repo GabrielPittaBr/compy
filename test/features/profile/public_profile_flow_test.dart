@@ -425,7 +425,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppStrings.profilePublicError), findsOneWidget);
     profiles.failRead = false;
-    await tester.tap(find.text(AppStrings.authRetry));
+    await tester.tap(find.text(AppStrings.commonRetry));
     await tester.pumpAndSettle();
     expect(find.text('Bruno Silva'), findsOneWidget);
   });

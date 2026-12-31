@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../friends/domain/entities/friendship.dart';
 import '../../../friends/presentation/providers/friends_providers.dart';
@@ -34,10 +35,7 @@ class FriendsSection extends ConsumerWidget {
           children: [
             Text.rich(TextSpan(
                 text: AppStrings.profileFriends,
-                style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.onSurface),
+                style: SectionTitle.textStyle,
                 children: [
                   if (relations.hasValue)
                     TextSpan(

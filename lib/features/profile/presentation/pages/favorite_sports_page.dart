@@ -6,9 +6,10 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/sport.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../../../shared/widgets/sport_select_tile.dart';
-import '../../domain/entities/user_profile.dart';
+import '../first_profile.dart';
 import '../providers/profile_providers.dart';
 
 /// Os dois contextos em que a tela aparece.
@@ -50,32 +51,15 @@ class FavoriteSportsPage extends ConsumerStatefulWidget {
 class _FavoriteSportsPageState extends ConsumerState<FavoriteSportsPage> {
   Set<Sport> _selected = <Sport>{};
 
-  /// Sem isto, uma reemissão do perfil (invalidação, refresh) apagaria o que
-  /// o usuário acabou de marcar.
-  bool _prefilled = false;
-
   @override
   void initState() {
     super.initState();
 
-    // Perfil já em cache: aproveita sem esperar. É o caso da edição, aberta a
-    // partir da aba Perfil, que já leu o documento.
-    final UserProfile? cached = ref.read(currentProfileProvider).valueOrNull;
-    if (cached != null) {
-      _selected = cached.favoriteSports.toSet();
-      _prefilled = true;
-      return;
-    }
-
-    ref.listenManual<AsyncValue<UserProfile>>(currentProfileProvider,
-        (_, AsyncValue<UserProfile> next) {
-      final UserProfile? profile = next.valueOrNull;
-      if (_prefilled || profile == null || !mounted) return;
-      setState(() {
-        _selected = profile.favoriteSports.toSet();
-        _prefilled = true;
-      });
-    });
+    onFirstProfile(
+      ref,
+      (profile) =>
+          setState(() => _selected = profile.favoriteSports.toSet()),
+    );
   }
 
   @override
@@ -126,31 +110,10 @@ class _FavoriteSportsPageState extends ConsumerState<FavoriteSportsPage> {
                             ),
                       ),
                       const SizedBox(height: 28),
-                      // `mainAxisExtent`, não `childAspectRatio`: por proporção
-                      // a altura da célula segue a largura da tela, e em tela
-                      // estreita "Tênis de mesa" não cabia em duas linhas — era
-                      // o "BOTTOM OVERFLOWED BY 1.8 PIXELS" da primeira fileira.
-                      // Altura explícita: 52 do círculo + 6 + duas linhas de
-                      // 11pt.
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 12,
-                          mainAxisExtent: 104,
-                        ),
-                        itemCount: Sport.values.length,
-                        itemBuilder: (BuildContext context, int index) {
-                          final Sport sport = Sport.values[index];
-                          return SportSelectTile(
-                            sport: sport,
-                            isSelected: _selected.contains(sport),
-                            onTap: isSaving ? null : () => _toggle(sport),
-                          );
-                        },
+                      SportGrid(
+                        isSelected: _selected.contains,
+                        onTap: isSaving ? null : _toggle,
+                        rowSpacing: 16,
                       ),
                     ],
                   ),
@@ -158,17 +121,16 @@ class _FavoriteSportsPageState extends ConsumerState<FavoriteSportsPage> {
               ),
               const SizedBox(height: 16),
               PrimaryButton(
-                label: isSaving
-                    ? AppStrings.authLoading
-                    : isOnboarding
-                        ? AppStrings.onboardingSportsContinue
-                        : AppStrings.onboardingSportsSave,
+                label: isOnboarding
+                    ? AppStrings.onboardingSportsContinue
+                    : AppStrings.onboardingSportsSave,
+                busy: isSaving,
                 // No cadastro, continuar exige ao menos um esporte: quem não
                 // quer escolher usa "pular", que é um caminho explícito e não
                 // um atalho. Na edição, deixar sem nenhum é uma escolha
                 // legítima — e não desfaz o onboarding, porque o que o guard
                 // olha é o campo existir.
-                onPressed: isSaving || (isOnboarding && _selected.isEmpty)
+                onPressed: isOnboarding && _selected.isEmpty
                     ? null
                     : () => _save(_selected.toList()),
               ),
@@ -200,12 +162,8 @@ class _FavoriteSportsPageState extends ConsumerState<FavoriteSportsPage> {
     if (!mounted) return;
 
     if (!saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(AppStrings.onboardingSportsSaveError),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showError(AppStrings.onboardingSportsSaveError);
       return;
     }
 

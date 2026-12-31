@@ -219,7 +219,7 @@ final joinedEventsProvider = Provider<AsyncValue<List<Event>>>((ref) {
 final liveEventsProvider = Provider<List<Event>>((ref) {
   final events = ref.watch(joinedActiveEventsProvider).valueOrNull;
   if (events == null || events.isEmpty) return const <Event>[];
-  final now = ref.watch(nowProvider).valueOrNull ?? ref.watch(clockProvider)();
+  final now = ref.watch(currentTimeProvider);
   return <Event>[
     for (final event in events)
       if (event.statusAt(now) == EventStatus.happening) event,

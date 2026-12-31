@@ -3,25 +3,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/app_sheet.dart';
 import '../../domain/entities/report.dart';
 import '../providers/safety_providers.dart';
 
 /// Abre a folha de denúncia de [target] e avisa o resultado num SnackBar.
 Future<void> showReportSheet(BuildContext context, WidgetRef ref, ReportTarget target) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  final bool? sent = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
+  final bool? sent = await showAppSheet<bool>(
+    context,
     builder: (_) => _ReportSheet(target: target),
   );
   if (sent == null) return;
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(sent ? AppStrings.reportSent : AppStrings.reportError),
-      backgroundColor: sent ? null : AppColors.error,
-    ),
-  );
+  if (sent) {
+    messenger.showNotice(AppStrings.reportSent);
+  } else {
+    messenger.showError(AppStrings.reportError);
+  }
 }
 
 class _ReportSheet extends ConsumerStatefulWidget {

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/osm_map.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
@@ -12,15 +14,16 @@ import '../../../../core/utils/duration_format.dart';
 import '../../../../core/utils/rating_format.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_status.dart';
-import '../../../../shared/models/user_summary.dart';
 import '../../../../shared/widgets/app_network_image.dart';
 import '../../../../shared/widgets/custom_sport_marker.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
 import '../../../../shared/widgets/event_info_row.dart';
 import '../../../../shared/widgets/primary_button.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/star_rating.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
+import '../../../profile/presentation/shown_user.dart';
 import '../../../ratings/domain/entities/rating_summary.dart';
 import '../../../ratings/presentation/providers/ratings_providers.dart';
 import '../../../safety/domain/entities/report.dart';
@@ -51,7 +54,7 @@ class EventDetailPage extends ConsumerWidget {
       body: detailAsync.when(
         data: (event) {
           if (event == null) {
-            return const Center(child: Text(AppStrings.eventNotFound));
+            return const CenteredMessage(AppStrings.eventNotFound);
           }
           return _Body(
             event: event,
@@ -61,7 +64,7 @@ class EventDetailPage extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Erro: $e')),
+        error: (e, _) => CenteredMessage(AppStrings.unexpectedError(e)),
       ),
       // Barra fixa, como no design aprovado: a ação do evento fica sempre à
       // vista, sem precisar rolar até o fim.
@@ -193,10 +196,7 @@ class _Body extends ConsumerWidget {
               // Descrição é opcional: sem texto, o bloco inteiro some
               // (nada de espaçamento órfão no meio do layout).
               if (event.description.isNotEmpty) ...<Widget>[
-                const Text(
-                  AppStrings.eventDescription,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
+                const SectionTitle(AppStrings.eventDescription),
                 const SizedBox(height: 8),
                 Text(event.description, style: const TextStyle(height: 1.45)),
                 const SizedBox(height: 24),
@@ -208,10 +208,7 @@ class _Body extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
 
-              const Text(
-                AppStrings.eventLocation,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
+              const SectionTitle(AppStrings.eventLocation),
               const SizedBox(height: 12),
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
@@ -396,17 +393,11 @@ class _ActionBar extends ConsumerWidget {
       // aba Eventos, que são leituras únicas, precisam recarregar — o evento
       // passa a valer para "Participando".
       invalidateEventLists(ref);
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventJoined)),
-      );
+      messenger.showNotice(AppStrings.eventJoined);
     } on EventFullException {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventFull)),
-      );
+      messenger.showNotice(AppStrings.eventFull);
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('${AppStrings.eventJoinError}: $e')),
-      );
+      messenger.showNotice('${AppStrings.eventJoinError}: $e');
     }
   }
 }
@@ -508,15 +499,7 @@ class _CreatorTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(publicUserSummaryProvider(event.creator.id));
-    final creator = current.hasValue && current.valueOrNull == null
-        ? UserSummary(
-            id: event.creator.id,
-            name: event.creator.name,
-            handle: event.creator.handle,
-            avatarUrl: '',
-          )
-        : current.valueOrNull ?? event.creator;
+    final creator = watchShownUser(ref, event.creator);
     return InkWell(
       key: const Key('event-creator-profile'),
       onTap: () => context.push(AppRoutes.publicProfileFor(event.creator.id)),

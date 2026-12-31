@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/app_messages.dart';
 import '../constants/app_links.dart';
 import '../constants/app_strings.dart';
 
@@ -15,7 +16,7 @@ Future<void> openExternalLink(BuildContext context, String url) async {
     opened = false;
   }
   if (!opened) {
-    messenger.showSnackBar(const SnackBar(content: Text(AppStrings.legalLinkError)));
+    messenger.showNotice(AppStrings.legalLinkError);
   }
 }
 

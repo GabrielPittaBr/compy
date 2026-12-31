@@ -7,8 +7,11 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/event.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/event_card.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
+import '../../../../shared/widgets/load_more.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../domain/entities/events_filter.dart';
 import '../providers/events_providers.dart';
 import '../widgets/events_filter_sheet.dart';
@@ -59,7 +62,7 @@ class EventsListPage extends ConsumerWidget {
 /// Um scroll compartilhado, e não três listas aninhadas, porque a
 /// paginação de "Outros eventos" é disparada ao chegar perto do fim do
 /// scroll — listas aninhadas exigiriam altura fixa por seção. O
-/// [NotificationListener] continua funcionando porque as duas primeiras
+/// [LoadMoreOnScroll] continua funcionando porque as duas primeiras
 /// seções vêm inteiras: o fim do scroll é sempre o fim da lista paginada.
 class _Sections extends ConsumerWidget {
   const _Sections({required this.filter});
@@ -78,7 +81,7 @@ class _Sections extends ConsumerWidget {
 
     return allAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Erro: $e')),
+      error: (e, _) => CenteredMessage(AppStrings.unexpectedError(e)),
       data: (events) {
         // RN-05 esconde os lotados da descoberta — só dela. Nas seções
         // pessoais o evento que lotou continua sendo meu, e sumir com ele
@@ -107,7 +110,7 @@ class _Sections extends ConsumerWidget {
 
         final allContent = <Widget>[
           if (all.isNotEmpty) _eventsSliver(all),
-          if (hasMore) const SliverToBoxAdapter(child: _LoadingFooter()),
+          if (hasMore) const SliverToBoxAdapter(child: LoadMoreFooter()),
         ];
         if (slivers.isEmpty) {
           // Para quem ainda não criou nem entrou em nada, um título
@@ -128,15 +131,8 @@ class _Sections extends ConsumerWidget {
             invalidateEventLists(ref);
             await ref.read(paginatedEventsProvider.future);
           },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              // Próxima página quando faltam ~200px para o fim.
-              if (notification.metrics.pixels >=
-                  notification.metrics.maxScrollExtent - 200) {
-                ref.read(paginatedEventsProvider.notifier).loadMore();
-              }
-              return false;
-            },
+          child: LoadMoreOnScroll(
+            onLoadMore: ref.read(paginatedEventsProvider.notifier).loadMore,
             // Nenhuma seção sobreviveu: nem a lista principal tem itens ou
             // páginas pendentes.
             child: slivers.isEmpty
@@ -239,14 +235,7 @@ class _SectionHeader extends StatelessWidget {
             const Divider(height: 1, color: AppColors.outline),
             const SizedBox(height: 16),
           ],
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.onSurface,
-            ),
-          ),
+          SectionTitle(title),
         ],
       ),
     );
@@ -266,25 +255,6 @@ class _SectionMessage extends StatelessWidget {
       child: Text(
         message,
         style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 13),
-      ),
-    );
-  }
-}
-
-/// Rodapé de "carregando a próxima página" da lista paginada.
-class _LoadingFooter extends StatelessWidget {
-  const _LoadingFooter();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 16),
-      child: Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
       ),
     );
   }

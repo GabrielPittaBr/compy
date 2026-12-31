@@ -8,6 +8,9 @@ import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/day_label.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/centered_message.dart';
+import '../../../../shared/widgets/load_more.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../../safety/domain/entities/report.dart';
@@ -84,9 +87,8 @@ class ChatRoomPage extends ConsumerWidget {
         (null, true) => const Center(child: CircularProgressIndicator()),
         // Resolvida e sem conversa: ou não existe, ou o usuário não participa
         // dela — as regras do Firestore recusam a leitura nos dois casos.
-        (null, false) => const _CenteredNotice(
-            text: AppStrings.chatConversationUnavailable,
-          ),
+        (null, false) =>
+          const CenteredMessage(AppStrings.chatConversationUnavailable),
       },
     );
   }
@@ -130,9 +132,7 @@ class _ChatRoomBodyState extends ConsumerState<_ChatRoomBody> {
           );
     } on FirebaseException catch (error) {
       if (error.code != 'permission-denied') rethrow;
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.chatNotAllowed)),
-      );
+      messenger.showNotice(AppStrings.chatNotAllowed);
     }
   }
 
@@ -183,14 +183,10 @@ class _ChatRoomBodyState extends ConsumerState<_ChatRoomBody> {
                   // Invertida: a sala abre no fim da conversa e as páginas
                   // antigas entram no topo sem a tela pular. O fim do scroll
                   // é o topo da tela.
-                  return NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      if (!controller.loadMoreFailed &&
-                          notification.metrics.pixels >=
-                              notification.metrics.maxScrollExtent - 200) {
-                        controller.loadMore();
-                      }
-                      return false;
+                  return LoadMoreOnScroll(
+                    // Depois de uma falha, quem pede de novo é o botão.
+                    onLoadMore: () {
+                      if (!controller.loadMoreFailed) controller.loadMore();
                     },
                     child: ListView.builder(
                       reverse: true,
@@ -199,8 +195,10 @@ class _ChatRoomBodyState extends ConsumerState<_ChatRoomBody> {
                       itemCount: items.length + (hasMore ? 1 : 0),
                       itemBuilder: (context, i) {
                         if (i == items.length) {
-                          return _OlderMessagesStatus(
-                            failed: controller.loadMoreFailed,
+                          return LoadMoreFooter(
+                            error: controller.loadMoreFailed
+                                ? AppStrings.chatLoadOlderError
+                                : null,
                             onRetry: controller.loadMore,
                           );
                         }
@@ -222,8 +220,8 @@ class _ChatRoomBodyState extends ConsumerState<_ChatRoomBody> {
                   );
                 },
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => const _CenteredNotice(
-                  text: AppStrings.chatConversationUnavailable,
+                error: (e, _) => const CenteredMessage(
+                  AppStrings.chatConversationUnavailable,
                 ),
               ),
         ),
@@ -240,58 +238,6 @@ class _ChatRoomBodyState extends ConsumerState<_ChatRoomBody> {
         else
           ChatInputBar(onSend: _send),
       ],
-    );
-  }
-}
-
-/// Topo da sala enquanto há mensagens anteriores: spinner durante a busca,
-/// ou o "tentar de novo" quando ela falhou.
-class _OlderMessagesStatus extends StatelessWidget {
-  const _OlderMessagesStatus({required this.failed, required this.onRetry});
-
-  final bool failed;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: failed
-          ? Column(
-              children: <Widget>[
-                const Text(AppStrings.chatLoadOlderError),
-                TextButton(
-                  onPressed: onRetry,
-                  child: const Text(AppStrings.commonRetry),
-                ),
-              ],
-            )
-          : const Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-    );
-  }
-}
-
-class _CenteredNotice extends StatelessWidget {
-  const _CenteredNotice({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.onSurfaceMuted),
-        ),
-      ),
     );
   }
 }

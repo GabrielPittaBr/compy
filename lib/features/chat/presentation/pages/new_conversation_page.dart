@@ -2,16 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/entities/conversation_not_allowed_exception.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/username_rules.dart';
-import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../profile/domain/usecases/search_users.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
-import '../providers/chat_providers.dart';
+import '../open_conversation.dart';
 
 /// Busca por handle para iniciar uma conversa.
 ///
@@ -31,44 +30,15 @@ class NewConversationPage extends ConsumerStatefulWidget {
       _NewConversationPageState();
 }
 
-class _NewConversationPageState extends ConsumerState<NewConversationPage> {
+class _NewConversationPageState extends ConsumerState<NewConversationPage>
+    with OpensConversation {
   final TextEditingController _controller = TextEditingController();
   String _query = '';
-  bool _opening = false;
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  Future<void> _open(UserSummary peer) async {
-    // Sem trava, tocar duas vezes dispara duas criações — o id determinístico
-    // evita a conversa duplicada, mas não a navegação em dobro.
-    if (_opening) return;
-    setState(() => _opening = true);
-    try {
-      final me = await ref.read(currentUserSummaryProvider.future);
-      final conversationId =
-          await ref.read(openConversationProvider).call(me: me, peer: peer);
-
-      // A conversa nova ainda não está na lista nem no cache da sala.
-      ref.invalidate(paginatedConversationsProvider);
-      ref.invalidate(conversationProvider(conversationId));
-
-      if (!mounted) return;
-      context.go('${AppRoutes.chat}/$conversationId');
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _opening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error is ConversationNotAllowedException
-              ? AppStrings.chatNotAllowed
-              : AppStrings.chatOpenConversationError),
-        ),
-      );
-    }
   }
 
   @override
@@ -95,16 +65,16 @@ class _NewConversationPageState extends ConsumerState<NewConversationPage> {
               ),
             ),
           ),
-          if (_opening) const LinearProgressIndicator(minHeight: 2),
+          if (openingConversation) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: results.when(
               data: (users) {
                 if (_query.trim().replaceFirst('@', '').length <
                     SearchUsers.minPrefixLength) {
-                  return const _Notice(text: AppStrings.chatSearchPrompt);
+                  return const CenteredMessage(AppStrings.chatSearchPrompt);
                 }
                 if (users.isEmpty) {
-                  return const _Notice(text: AppStrings.chatSearchEmpty);
+                  return const CenteredMessage(AppStrings.chatSearchEmpty);
                 }
                 return ListView.separated(
                   itemCount: users.length,
@@ -113,7 +83,7 @@ class _NewConversationPageState extends ConsumerState<NewConversationPage> {
                   itemBuilder: (context, i) {
                     final user = users[i];
                     return ListTile(
-                      onTap: _opening
+                      onTap: openingConversation
                           ? null
                           : () =>
                               context.push(AppRoutes.publicProfileFor(user.id)),
@@ -129,36 +99,20 @@ class _NewConversationPageState extends ConsumerState<NewConversationPage> {
                       trailing: IconButton(
                         tooltip: AppStrings.profileMessage,
                         icon: const Icon(Icons.chat_bubble_outline),
-                        onPressed: _opening ? null : () => _open(user),
+                        onPressed: openingConversation
+                            ? null
+                            : () => openConversation(user, inChatTab: true),
                       ),
                     );
                   },
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, __) => const _Notice(text: AppStrings.chatSearchError),
+              error: (_, __) =>
+                  const CenteredMessage(AppStrings.chatSearchError),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.onSurfaceMuted),
-        ),
       ),
     );
   }
