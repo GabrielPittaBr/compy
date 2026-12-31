@@ -9,6 +9,7 @@ import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/avatar_image.dart';
+import 'initial_avatar.dart';
 
 /// Foto de perfil com os botões de adicionar, trocar e remover.
 ///
@@ -51,7 +52,6 @@ class AvatarPicker extends StatelessWidget {
         : _hasPhoto
             ? CachedNetworkImageProvider(photoUrl!)
             : null;
-    final String trimmed = name.trim();
     final String label = _hasPhoto ? AppStrings.photoChange : AppStrings.photoAdd;
 
     return Column(
@@ -65,26 +65,11 @@ class AvatarPicker extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
-                CircleAvatar(
+                InitialAvatar(
+                  name: name,
                   radius: 56,
-                  backgroundColor: AppColors.surfaceMuted,
-                  backgroundImage: image,
-                  child: image != null
-                      ? null
-                      : trimmed.isEmpty
-                          ? const Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 36,
-                              color: AppColors.onSurfaceMuted,
-                            )
-                          : Text(
-                              trimmed.characters.first.toUpperCase(),
-                              style: const TextStyle(
-                                fontSize: 40,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
+                  image: image,
+                  emptyIcon: Icons.add_a_photo_outlined,
                 ),
                 if (busy) const CircularProgressIndicator(),
                 const Positioned(

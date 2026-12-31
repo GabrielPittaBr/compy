@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +13,7 @@ import '../../../../core/utils/rating_format.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_status.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_network_image.dart';
 import '../../../../shared/widgets/custom_sport_marker.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
 import '../../../../shared/widgets/event_info_row.dart';
@@ -125,15 +125,10 @@ class _Body extends ConsumerWidget {
         SliverToBoxAdapter(
           child: AspectRatio(
             aspectRatio: 16 / 9,
-            child: CachedNetworkImage(
-              imageUrl: event.bannerUrl,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => Container(
-                color: AppColors.surfaceMuted,
-                alignment: Alignment.center,
-                child:
-                    Icon(event.sport.icon, size: 60, color: event.sport.color),
-              ),
+            child: AppNetworkImage(
+              url: event.bannerUrl,
+              fallback:
+                  Icon(event.sport.icon, size: 60, color: event.sport.color),
             ),
           ),
         ),
