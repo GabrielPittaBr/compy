@@ -5,6 +5,7 @@ import '../../../core/constants/admin_sports.dart';
 import '../../../core/lists/admin_paged_list_body.dart';
 import '../../../core/operations/admin_operations.dart';
 import '../../../core/operations/admin_reasoned_operation.dart';
+import '../../../core/shell/admin_page_visits.dart';
 import '../../../core/shell/admin_shell.dart';
 import '../../../core/text/admin_dates.dart';
 import '../../../core/theme/admin_theme.dart';
@@ -32,17 +33,16 @@ class AdminEventsPage extends StatefulWidget {
   State<AdminEventsPage> createState() => _AdminEventsPageState();
 }
 
-class _AdminEventsPageState extends State<AdminEventsPage> {
+class _AdminEventsPageState extends State<AdminEventsPage>
+    with AdminPageVisits {
   late final AdminEventsController _controller = AdminEventsController(
     widget.repository ?? FirebaseAdminEventsRepository(),
   )..addListener(_onChanged);
   final TextEditingController _searchController = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    _controller.reload();
-  }
+  void onVisit({required bool returning}) =>
+      returning ? _controller.refresh() : _controller.reload();
 
   void _onChanged() {
     if (mounted) setState(() {});
@@ -260,10 +260,17 @@ class AdminEventDetailsPage extends StatefulWidget {
   State<AdminEventDetailsPage> createState() => _AdminEventDetailsPageState();
 }
 
-class _AdminEventDetailsPageState extends State<AdminEventDetailsPage> {
+class _AdminEventDetailsPageState extends State<AdminEventDetailsPage>
+    with AdminPageVisits {
   late final AdminEventsRepository _repository =
       widget.repository ?? FirebaseAdminEventsRepository();
-  late Future<AdminEventRecord?> _event = _repository.loadEvent(widget.eventId);
+  Future<AdminEventRecord?>? _event;
+
+  /// Também na volta: em outra seção, o organizador pode ter sido suspenso ou
+  /// excluído.
+  @override
+  void onVisit({required bool returning}) =>
+      _event = _repository.loadEvent(widget.eventId);
 
   void _retry() =>
       setState(() => _event = _repository.loadEvent(widget.eventId));

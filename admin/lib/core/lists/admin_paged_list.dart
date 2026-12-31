@@ -70,7 +70,8 @@ class AdminPagedState<T> {
 /// Lista lida página a página, uma leitura única por página.
 ///
 /// Reúne o que toda lista do painel precisa: descartar a resposta de um filtro
-/// antigo, não repetir item entre páginas e tentar de novo só o que falhou.
+/// antigo, não repetir item entre páginas, tentar de novo só o que falhou e
+/// atualizar sem esvaziar a tela.
 /// Quem estende diz como ler uma página e qual é o id de cada item.
 abstract class AdminPagedController<T> extends ChangeNotifier {
   AdminPagedState<T> _state = AdminPagedState<T>();
@@ -112,6 +113,39 @@ abstract class AdminPagedController<T> extends ChangeNotifier {
       whenDone: _nextPage,
     );
     if (page != null) onItemsShown(page.items);
+  }
+
+  /// Relê o que já está na tela. A lista antiga fica até a nova chegar.
+  Future<void> refresh() async {
+    if (_state.isLoading || _state.isLoadingMore) return;
+    if (_state.items.isEmpty) return reload();
+    final page = await _read(
+      retry: refresh,
+      meanwhile: _state,
+      read: () => _readFirst(_state.items.length),
+      whenDone: _firstPage,
+    );
+    if (page != null) onItemsShown(page.items);
+  }
+
+  /// As primeiras páginas, até somar [count] itens ou acabar a lista.
+  Future<AdminListPage<T>> _readFirst(int count) async {
+    final items = <String, T>{};
+    var fromCache = false;
+    AdminPageCursor? cursor;
+    do {
+      final page = await readPage(cursor);
+      for (final item in page.items) {
+        items[idOf(item)] = item;
+      }
+      fromCache = fromCache || page.isFromCache;
+      cursor = page.cursor;
+    } while (cursor != null && items.length < count);
+    return AdminListPage<T>(
+      items: items.values.toList(),
+      cursor: cursor,
+      isFromCache: fromCache,
+    );
   }
 
   /// Repete a última leitura: a lista inteira ou só a página que faltou.

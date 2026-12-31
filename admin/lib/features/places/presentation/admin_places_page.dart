@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/admin_sports.dart';
 import '../../../core/lists/admin_paged_list_body.dart';
+import '../../../core/shell/admin_page_visits.dart';
 import '../../../core/shell/admin_shell.dart';
 import '../../../core/widgets/admin_details.dart';
 import '../../../core/widgets/admin_feedback.dart';
@@ -15,13 +16,16 @@ import 'admin_places_map.dart';
 class AdminPlacesPage extends StatefulWidget {
   const AdminPlacesPage({
     this.repository,
-    this.initialStatus = AdminPlaceStatusFilter.all,
+    this.requestedStatus,
     this.mapTileLayer,
     super.key,
   });
 
   final AdminPlacesRepository? repository;
-  final AdminPlaceStatusFilter initialStatus;
+
+  /// Status pedido pelo endereço (`/places?status=inactive`). Sem pedido, vale
+  /// o que a pessoa escolheu.
+  final AdminPlaceStatusFilter? requestedStatus;
   final Widget? mapTileLayer;
 
   @override
@@ -30,12 +34,13 @@ class AdminPlacesPage extends StatefulWidget {
 
 enum _PlacesView { list, map }
 
-class _AdminPlacesPageState extends State<AdminPlacesPage> {
+class _AdminPlacesPageState extends State<AdminPlacesPage>
+    with AdminPageVisits {
   late final AdminPlacesRepository _repository =
       widget.repository ?? FirebaseAdminPlacesRepository();
   late final AdminPlacesController _controller = AdminPlacesController(
     _repository,
-    initialStatus: widget.initialStatus,
+    initialStatus: widget.requestedStatus ?? AdminPlaceStatusFilter.all,
   )..addListener(_onChanged);
   // Só passa a ler todos os locais quando o mapa é aberto pela primeira vez.
   AdminPlacesMapController? _mapController;
@@ -44,10 +49,30 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
   _PlacesView _view = _PlacesView.list;
   bool _showNamesOnMap = false;
 
+  /// Os locais são acompanhados ao vivo: na volta, só falta o que o endereço
+  /// pede.
   @override
-  void initState() {
-    super.initState();
-    _controller.start();
+  void onVisit({required bool returning}) =>
+      returning ? _applyRequestedStatus() : _controller.start();
+
+  @override
+  void didUpdateWidget(AdminPlacesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedStatus != oldWidget.requestedStatus) {
+      _applyRequestedStatus();
+    }
+  }
+
+  void _applyRequestedStatus() {
+    final status = widget.requestedStatus;
+    if (status != null) _replaceFilters(AdminPlacesFilters(status: status));
+  }
+
+  /// Troca todos os filtros de uma vez, inclusive o que está digitado.
+  void _replaceFilters(AdminPlacesFilters filters) {
+    _searchController.clear();
+    _cityController.clear();
+    _updateFilters(filters);
   }
 
   void _onChanged() {
@@ -204,11 +229,7 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
   }
 
   Widget _buildFilters(AdminPlacesFilters filters) => AdminFilterBar(
-    onClear: () {
-      _searchController.clear();
-      _cityController.clear();
-      _updateFilters(const AdminPlacesFilters());
-    },
+    onClear: () => _replaceFilters(const AdminPlacesFilters()),
     children: <Widget>[
       AdminSearchField(
         controller: _searchController,

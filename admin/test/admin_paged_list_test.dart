@@ -79,6 +79,52 @@ void main() {
     expect(list.state.items, <String>['a', 'b']);
   });
 
+  test('atualizar relê as páginas abertas sem esvaziar a lista', () async {
+    final list = _List();
+    final cursor = _Cursor();
+    unawaited(list.reload());
+    await list.answer(0, <String>['a:1'], cursor: cursor);
+    unawaited(list.loadNextPage());
+    await list.answer(1, <String>['b:1'], cursor: _Cursor());
+
+    unawaited(list.refresh());
+    expect(list.state.items, <String>['a:1', 'b:1']);
+    expect(list.state.isLoading, isFalse);
+    await list.answer(2, <String>['a:2'], cursor: cursor);
+    expect(list.reads.last.$1, same(cursor));
+    await list.answer(3, <String>['b:2'], cursor: _Cursor());
+
+    expect(list.reads, hasLength(4), reason: 'para no que já estava aberto');
+    expect(list.state.items, <String>['a:2', 'b:2']);
+    expect(list.state.hasMore, isTrue);
+  });
+
+  test('se a atualização falha, a lista fica e o erro aparece', () async {
+    final list = _List();
+    unawaited(list.reload());
+    await list.answer(0, <String>['a']);
+    unawaited(list.refresh());
+    await list.fail(1);
+    expect(list.state.items, <String>['a']);
+    expect(list.state.error, isNotNull);
+
+    unawaited(list.retry());
+    await list.answer(2, <String>['b']);
+    expect(list.state.items, <String>['b']);
+    expect(list.state.error, isNull);
+  });
+
+  test('uma busca nova vence a atualização em andamento', () async {
+    final list = _List();
+    unawaited(list.reload());
+    await list.answer(0, <String>['a']);
+    unawaited(list.refresh());
+    unawaited(list.reload());
+    await list.answer(2, <String>['nova']);
+    await list.answer(1, <String>['velha']);
+    expect(list.state.items, <String>['nova']);
+  });
+
   test('a resposta que chega depois de a página fechar é ignorada', () async {
     final list = _List();
     unawaited(list.reload());

@@ -5,6 +5,7 @@ import '../../../core/constants/admin_sports.dart';
 import '../../../core/lists/admin_paged_list_body.dart';
 import '../../../core/operations/admin_operations.dart';
 import '../../../core/operations/admin_reasoned_operation.dart';
+import '../../../core/shell/admin_page_visits.dart';
 import '../../../core/shell/admin_shell.dart';
 import '../../../core/text/admin_dates.dart';
 import '../../../core/theme/admin_theme.dart';
@@ -27,7 +28,7 @@ class AdminUsersPage extends StatefulWidget {
   State<AdminUsersPage> createState() => _AdminUsersPageState();
 }
 
-class _AdminUsersPageState extends State<AdminUsersPage> {
+class _AdminUsersPageState extends State<AdminUsersPage> with AdminPageVisits {
   late final AdminUsersRepository _repository =
       widget.repository ?? FirebaseAdminUsersRepository();
   late final AdminUsersController _controller = AdminUsersController(
@@ -37,9 +38,21 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   AdminUserSearchType _selectedType = AdminUserSearchType.name;
 
   @override
-  void initState() {
-    super.initState();
-    _controller.reload();
+  void onVisit({required bool returning}) {
+    if (!returning) {
+      _controller.reload();
+    } else if (_controller.isExact) {
+      // A consulta exata já levou ao usuário; a volta é para a lista.
+      _clearSearch();
+    } else {
+      _controller.refresh();
+    }
+  }
+
+  void _clearSearch() {
+    _queryController.clear();
+    _selectedType = AdminUserSearchType.name;
+    _controller.search(AdminUserSearchType.name, '');
   }
 
   void _onChanged() {
@@ -170,11 +183,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             action: query.isEmpty
                 ? null
                 : TextButton(
-                    onPressed: () {
-                      _queryController.clear();
-                      _selectedType = AdminUserSearchType.name;
-                      _controller.search(AdminUserSearchType.name, '');
-                    },
+                    onPressed: _clearSearch,
                     child: const Text('Limpar busca'),
                   ),
           ),
@@ -204,14 +213,20 @@ class AdminUserDetailsPage extends StatefulWidget {
   State<AdminUserDetailsPage> createState() => _AdminUserDetailsPageState();
 }
 
-class _AdminUserDetailsPageState extends State<AdminUserDetailsPage> {
+class _AdminUserDetailsPageState extends State<AdminUserDetailsPage>
+    with AdminPageVisits {
   late final AdminUsersRepository _repository =
       widget.repository ?? FirebaseAdminUsersRepository();
-  late Future<AdminUserDetailsResult> _details = _load();
+  Future<AdminUserDetailsResult>? _details;
 
-  Future<AdminUserDetailsResult> _load() => widget.initialDetails != null
-      ? Future<AdminUserDetailsResult>.value(widget.initialDetails)
-      : _repository.loadDetails(widget.uid);
+  /// O resultado da consulta exata vale só na chegada; na volta, lê de novo.
+  @override
+  void onVisit({required bool returning}) {
+    final initial = returning ? null : widget.initialDetails;
+    _details = initial != null
+        ? Future<AdminUserDetailsResult>.value(initial)
+        : _repository.loadDetails(widget.uid);
+  }
 
   void _retry() =>
       setState(() => _details = _repository.loadDetails(widget.uid));
@@ -236,7 +251,7 @@ class _AdminUserDetailsPageState extends State<AdminUserDetailsPage> {
                 onRetry: _retry,
               );
             }
-            if (!snapshot.hasData) {
+            if (snapshot.connectionState != ConnectionState.done) {
               return const AdminListSkeleton(
                 label: 'Carregando usuário',
                 leading: CircleAvatar(radius: 22),

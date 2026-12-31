@@ -16,6 +16,10 @@ class AdminUsersController extends AdminPagedController<AdminUserListItem> {
 
   bool get exactNotFound => _exactNotFound;
 
+  /// A última pesquisa foi por UID ou e-mail?
+  bool get isExact =>
+      _type == AdminUserSearchType.uid || _type == AdminUserSearchType.email;
+
   /// Devolve o usuário da consulta exata, se ela achou um.
   Future<AdminUserDetailsResult?> search(
     AdminUserSearchType type,
@@ -24,8 +28,7 @@ class AdminUsersController extends AdminPagedController<AdminUserListItem> {
     _type = type;
     _query = query;
     _exactNotFound = false;
-    if (type == AdminUserSearchType.name ||
-        type == AdminUserSearchType.handle) {
+    if (!isExact) {
       await reload();
       return null;
     }
