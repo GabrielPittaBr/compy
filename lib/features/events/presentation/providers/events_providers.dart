@@ -100,10 +100,12 @@ class PaginatedEventsController extends AsyncNotifier<List<Event>> {
     // Observar o filtro aqui faz o controller ser reconstruído a cada
     // mudança — a paginação reseta naturalmente, sem estado órfão.
     _filter = ref.watch(eventsFilterProvider);
-    // Só o id, e pelo [currentUserSummaryProvider] (que resolve o modo
-    // mock): editar o nome ou a foto não pode zerar a paginação.
-    _uid = await ref
-        .watch(currentUserSummaryProvider.selectAsync((user) => user.id));
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid == null) {
+      _hasMore = false;
+      return const <Event>[];
+    }
+    _uid = uid;
     final page = await _fetchVisible(
       ref.watch(eventsRepositoryProvider),
       cursor: null,
@@ -180,24 +182,21 @@ final paginatedEventsProvider =
 );
 
 /// Seção "Criados por mim" da aba Eventos — lista completa, sem cursor.
-///
-/// O uid vem do [currentUserSummaryProvider], e não direto do
-/// [authStateProvider], porque ele já resolve o modo mock (onde não existe
-/// uid do Firebase e a identidade vem de `MockProfile`).
 final myEventsProvider = FutureProvider<List<Event>>((ref) async {
-  final filter = ref.watch(eventsFilterProvider);
-  final repository = ref.watch(eventsRepositoryProvider);
-  final user = await ref.watch(currentUserSummaryProvider.future);
-  return repository.fetchCreatedBy(user.id, filter: filter);
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) return const <Event>[];
+  return ref
+      .watch(eventsRepositoryProvider)
+      .fetchCreatedBy(uid, filter: ref.watch(eventsFilterProvider));
 });
 
 /// Eventos não encerrados de que o usuário participa, inclusive os que ele
 /// mesmo criou, em tempo real (tarefa 14). É a fonte única do card do
 /// evento ao vivo e da seção "Participando".
-final joinedActiveEventsProvider = StreamProvider<List<Event>>((ref) async* {
-  final watchJoined = ref.watch(watchJoinedActiveEventsProvider);
-  final user = await ref.watch(currentUserSummaryProvider.future);
-  yield* watchJoined(user.id);
+final joinedActiveEventsProvider = StreamProvider<List<Event>>((ref) {
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) return Stream<List<Event>>.value(const <Event>[]);
+  return ref.watch(watchJoinedActiveEventsProvider).call(uid);
 });
 
 /// Seção "Participando" — o [joinedActiveEventsProvider] sem os eventos que
@@ -208,8 +207,7 @@ final joinedActiveEventsProvider = StreamProvider<List<Event>>((ref) async* {
 /// também alimenta o card ao vivo, que o Organizador precisa ver.
 final joinedEventsProvider = Provider<AsyncValue<List<Event>>>((ref) {
   final filter = ref.watch(eventsFilterProvider);
-  final uid =
-      ref.watch(currentUserSummaryProvider.select((u) => u.valueOrNull?.id));
+  final uid = ref.watch(currentUserIdProvider);
   return ref.watch(joinedActiveEventsProvider).whenData((events) => events
       .where((event) => event.creator.id != uid && filter.matches(event))
       .toList());

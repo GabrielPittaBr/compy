@@ -23,7 +23,7 @@ class NotificationsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notificationsAsync = ref.watch(notificationsProvider);
-    final uid = ref.watch(currentUserSummaryProvider).valueOrNull?.id;
+    final uid = ref.watch(currentUserIdProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text(AppStrings.notificationsTitle)),

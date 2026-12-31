@@ -80,9 +80,7 @@ class _Body extends ConsumerWidget {
     // Dia da semana + intervalo início–fim ("Sábado, 15:00 – 16:00"):
     // saber a que horas acaba é mais útil que só o horário de início.
     final dayFormat = DateFormat('EEEE', 'pt_BR');
-    final isCreator =
-        ref.watch(currentUserSummaryProvider).valueOrNull?.id ==
-            event.creator.id;
+    final isCreator = ref.watch(currentUserIdProvider) == event.creator.id;
 
     return CustomScrollView(
       slivers: <Widget>[
@@ -330,7 +328,7 @@ class _ActionBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uid = ref.watch(currentUserSummaryProvider).valueOrNull?.id;
+    final uid = ref.watch(currentUserIdProvider);
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: AppColors.surface,

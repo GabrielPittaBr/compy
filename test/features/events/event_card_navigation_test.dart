@@ -104,6 +104,7 @@ Future<(GoRouter, ProviderContainer, List<String>)> _open(
   final container = ProviderContainer(overrides: [
     clockProvider.overrideWithValue(() => _now),
     nowProvider.overrideWith((ref) => Stream.value(_now)),
+    currentUserIdProvider.overrideWithValue(_user.id),
     currentUserSummaryProvider.overrideWith((ref) async => _user),
     greetingNameProvider.overrideWithValue(_user.name),
     categoriesProvider.overrideWithValue([]),

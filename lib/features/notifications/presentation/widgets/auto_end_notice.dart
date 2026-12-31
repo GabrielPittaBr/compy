@@ -44,11 +44,14 @@ class _AutoEndNoticeState extends ConsumerState<AutoEndNotice> {
 
   void _onNotifications(AsyncValue<List<AppNotification>> next) {
     final notifications = next.valueOrNull;
-    if (_checked || notifications == null) return;
+    final uid = ref.read(currentUserIdProvider);
+    // No login a lista ainda é a vazia, de antes do uid: marcar como
+    // conferida com ela faria o aviso se perder.
+    if (_checked || next.isLoading || notifications == null || uid == null) {
+      return;
+    }
     _checked = true;
 
-    final uid = ref.read(currentUserSummaryProvider).valueOrNull?.id;
-    if (uid == null) return;
     AppNotification? pending;
     for (final n in notifications) {
       if (n.type == AppNotificationType.eventEnded &&
