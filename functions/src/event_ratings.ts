@@ -1,10 +1,12 @@
 import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
+import { invalid, requireOnlyKeys, requirePlainObject } from './callable_input.js';
 import { administrativeFunctionsRegion } from './config.js';
 import { creatorIdOf, participantIdsOf, toStringList } from './event_documents.js';
 import { eventEndToleranceMs } from './event_lifecycle.js';
 import { eventEndedNotificationId } from './event_notifications.js';
+import { isAlreadyExists } from './sdk_errors.js';
 
 const maxEventIdLength = 128;
 const maxCommentLength = 500;
@@ -87,24 +89,6 @@ export class RatingAlreadyExistsError extends Error {
   }
 }
 
-function invalid(message: string): never {
-  throw new HttpsError('invalid-argument', message);
-}
-
-function requirePlainObject(value: unknown, what: string): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    invalid(`${what} deve ser um objeto.`);
-  }
-  return value as Record<string, unknown>;
-}
-
-function requireOnlyKeys(value: Record<string, unknown>, allowed: readonly string[], what: string): void {
-  const allowedSet = new Set(allowed);
-  if (Object.keys(value).some((key) => !allowedSet.has(key))) {
-    invalid(`${what} contém campos não permitidos.`);
-  }
-}
-
 function parseRating(value: unknown, what: string, extraKeys: readonly string[] = []): RatingInput {
   const rating = requirePlainObject(value, what);
   requireOnlyKeys(rating, ['stars', 'comment', ...extraKeys], what);
@@ -129,8 +113,8 @@ function parseRating(value: unknown, what: string, extraKeys: readonly string[] 
 
 /** Parse estrito do payload: chaves exatas, notas inteiras e motivo nas notas baixas. */
 export function parseSubmitEventRatingsInput(data: unknown): SubmitEventRatingsInput {
-  const payload = requirePlainObject(data, 'O payload');
-  requireOnlyKeys(payload, ['eventId', 'event', 'place', 'participants'], 'O payload');
+  const payload = requirePlainObject(data);
+  requireOnlyKeys(payload, ['eventId', 'event', 'place', 'participants']);
 
   const { eventId } = payload;
   if (typeof eventId !== 'string' || eventId.length === 0 || eventId.length > maxEventIdLength) {
@@ -235,9 +219,6 @@ export function createSubmitEventRatingsHandler(gateway: RatingsGateway, now: ()
   };
 }
 
-/** Código gRPC ALREADY_EXISTS, que o `create` devolve no commit. */
-const grpcAlreadyExists = 6;
-
 export function createFirestoreRatingsGateway(): RatingsGateway {
   const firestore = getFirestore();
   const notificationRef = (uid: string, eventId: string) =>
@@ -308,9 +289,7 @@ export function createFirestoreRatingsGateway(): RatingsGateway {
           }),
         );
       } catch (error) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === grpcAlreadyExists) {
-          throw new RatingAlreadyExistsError();
-        }
+        if (isAlreadyExists(error)) throw new RatingAlreadyExistsError();
         throw error;
       }
     },

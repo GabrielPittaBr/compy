@@ -1,12 +1,13 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 
-import { deleteDocuments } from './admin_deletion.js';
 import { administrativeFunctionsRegion } from './config.js';
 import { createFirestoreEventDeletionGateway } from './event_deletion.js';
 import { creatorIdOf, participantIdsOf, toStringList } from './event_documents.js';
-import { notificationExpiresAt } from './retention.js';
+import { eventCancelledNotification, eventCancelledNotificationId } from './event_notifications.js';
+import { createIfAbsent, deleteDocuments } from './firestore_writes.js';
+import { mapInParallel } from './parallel.js';
+import { deleteProfileDocuments, deleteProfilePhotos } from './profile_data.js';
 
 /**
  * Limpeza da exclusão de conta (chore/lgpd; LGPD arts. 15–16 e Marco Civil,
@@ -39,9 +40,6 @@ export const deletedAccountSummary = (uid: string) => ({
   handle: '',
   avatarUrl: '',
 });
-
-/** Id determinístico: a reentrega do gatilho não duplica o aviso. */
-export const eventCancelledNotificationId = (eventId: string) => `eventCancelled_${eventId}`;
 
 export interface CleanupEvent {
   readonly id: string;
@@ -162,16 +160,14 @@ export function createAccountCleanupHandler(gateway: AccountCleanupGateway, now:
       };
     }
 
-    let eventsCancelled = 0;
-    let eventsUpdated = 0;
-    for (const eventId of new Set(await gateway.eventIdsOf(uid))) {
-      const result = await gateway.cleanEvent(eventId, uid, now());
-      if (result === 'cancelled') eventsCancelled++;
-      if (result === 'updated') eventsUpdated++;
-    }
-
-    const conversations = await gateway.conversationIdsOf(uid);
-    for (const conversationId of conversations) await gateway.cleanConversation(conversationId, uid);
+    const events = await mapInParallel(
+      new Set(await gateway.eventIdsOf(uid)),
+      (eventId) => gateway.cleanEvent(eventId, uid, now()),
+    );
+    const conversations = await mapInParallel(
+      await gateway.conversationIdsOf(uid),
+      (conversationId) => gateway.cleanConversation(conversationId, uid),
+    );
 
     const ratingsAnonymized = await gateway.anonymizeRatingsBy(uid);
     const ratingsDeleted = await gateway.deleteRatingsAbout(uid);
@@ -180,8 +176,8 @@ export function createAccountCleanupHandler(gateway: AccountCleanupGateway, now:
 
     return {
       skipped: false,
-      eventsCancelled,
-      eventsUpdated,
+      eventsCancelled: events.filter((result) => result === 'cancelled').length,
+      eventsUpdated: events.filter((result) => result === 'updated').length,
       conversations: conversations.length,
       ratingsAnonymized,
       ratingsDeleted,
@@ -195,36 +191,17 @@ const millisOf = (value: unknown): number | null => {
   return null;
 };
 
-/** Código gRPC ALREADY_EXISTS, que o `create` devolve. */
-const grpcAlreadyExists = 6;
 const writeChunk = 400;
 
 export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
   const firestore = getFirestore();
   const eventDeletion = createFirestoreEventDeletionGateway();
 
-  const notifyCancelled = async (uid: string, action: Extract<EventCleanupAction, { kind: 'cancel' }>) => {
-    const ref = firestore.collection('users').doc(uid).collection('notifications')
-      .doc(eventCancelledNotificationId(action.eventId));
-    try {
-      await ref.create({
-        type: 'eventCancelled',
-        eventId: action.eventId,
-        eventTitle: action.eventTitle,
-        sport: action.sport,
-        creatorId: '',
-        endedAutomatically: false,
-        createdAt: Timestamp.now(),
-        readAt: null,
-        completedAt: null,
-        expiresAt: notificationExpiresAt(),
-      });
-    } catch (error) {
-      if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === grpcAlreadyExists)) {
-        throw error;
-      }
-    }
-  };
+  const notifyCancelled = (uid: string, { eventId, eventTitle, sport }: Extract<EventCleanupAction, { kind: 'cancel' }>) =>
+    createIfAbsent(
+      firestore.collection('users').doc(uid).collection('notifications').doc(eventCancelledNotificationId(eventId)),
+      eventCancelledNotification({ eventId, eventTitle, sport, creatorId: '', reason: null }),
+    );
 
   return {
     profileExists: async (uid) => (await firestore.collection('users').doc(uid).get()).exists,
@@ -248,7 +225,7 @@ export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
       });
 
       if (action.kind === 'cancel') {
-        for (const participant of action.notifyUids) await notifyCancelled(participant, action);
+        await mapInParallel(action.notifyUids, (participant) => notifyCancelled(participant, action));
         const deletable = await eventDeletion.readEvent(eventId);
         if (deletable !== null) await eventDeletion.deleteEvent(eventId, deletable);
         return 'cancelled';
@@ -303,15 +280,8 @@ export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
       return ratings.size;
     },
 
-    deleteStorage: async (uid) => {
-      await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/` });
-    },
-
-    deletePrivateData: async (uid) => {
-      const usernames = await firestore.collection('usernames').where('uid', '==', uid).get();
-      await deleteDocuments(firestore, usernames.docs.map((doc) => doc.ref));
-      await firestore.recursiveDelete(firestore.collection('users').doc(uid));
-    },
+    deleteStorage: deleteProfilePhotos,
+    deletePrivateData: (uid) => deleteProfileDocuments(firestore, uid),
   };
 }
 

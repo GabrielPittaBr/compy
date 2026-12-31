@@ -31,7 +31,7 @@ LGPD, arts. 46–49; Decreto 8.771/2016, art. 13; segue o
 | E-mail e data de nascimento fora do perfil público | `users/{uid}/private/*` |
 | Comentários de avaliação só pela callable, ninguém lê pelo app | `ratings` |
 | Denúncias só o Administrador lê; cópia da mensagem conferida | `reports` |
-| Callables do painel com App Check obrigatório | `functions/src/admin_auth_read.ts` |
+| Callables do painel com App Check obrigatório | `functions/src/admin_callable.ts` |
 | App Check no app (Play Integrity no release) | `lib/core/services/firebase_service.dart` |
 | EXIF removido das fotos | `lib/core/utils/avatar_image.dart` |
 | Logs do app mudos no release | `lib/main.dart` |

@@ -10,10 +10,10 @@ import {
   adminRequest,
   assertHttpsError,
   completedAt,
-  FakeDeletionOperations,
+  FakeAdminOperations,
   operationId,
   reason,
-} from './deletion_fakes.js';
+} from './admin_fakes.js';
 
 const ALVO = 'target-uid';
 
@@ -69,13 +69,13 @@ class ContasFalsas implements AccountDeletionGateway {
 
 test('desabilita a conta, apaga fotos e dados e só então apaga a conta do Auth', async () => {
   const contas = new ContasFalsas();
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
 
   const resultado = await createDeleteUserAccountHandler(contas, operacoes)(adminRequest(entrada()));
 
   assert.deepEqual(resultado, { uid: ALVO, completedAt: completedAt.toISOString() });
   assert.deepEqual(contas.passos, [`disable:${ALVO}`, `photos:${ALVO}`, `profile:${ALVO}`, `account:${ALVO}`]);
-  const registro = operacoes.operations.get(operationId);
+  const registro = operacoes.registro();
   assert.equal(registro?.action, 'deleteUserAccount');
   assert.equal(registro?.targetId, ALVO);
   assert.equal(registro?.reason, reason);
@@ -85,7 +85,7 @@ test('desabilita a conta, apaga fotos e dados e só então apaga a conta do Auth
 test('rejeita autenticação, payload, autoexclusão e exclusão de outro Administrador', async () => {
   const contas = new ContasFalsas();
   contas.conta = { uid: ALVO, customClaims: { admin: true } };
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
   const handler = createDeleteUserAccountHandler(contas, operacoes);
 
   await assertHttpsError(handler({ data: entrada() }), 'unauthenticated');
@@ -93,7 +93,7 @@ test('rejeita autenticação, payload, autoexclusão e exclusão de outro Admini
   await assertHttpsError(handler(adminRequest(entrada({ reason: 'curto' }))), 'invalid-argument');
   await assertHttpsError(handler(adminRequest(entrada({ uid: 'admin-uid' }))), 'failed-precondition');
   await assertHttpsError(handler(adminRequest(entrada())), 'permission-denied', { operationStatus: 'failed' });
-  assert.equal(operacoes.operations.get(operationId)?.failureCode, 'permission-denied');
+  assert.equal(operacoes.registro()?.failureCode, 'permission-denied');
   assert.deepEqual(contas.passos, []);
 });
 
@@ -101,7 +101,7 @@ test('perfil órfão, sem conta no Auth, é excluído sem tocar o Auth', async (
   const contas = new ContasFalsas();
   contas.conta = null;
 
-  await createDeleteUserAccountHandler(contas, new FakeDeletionOperations())(adminRequest(entrada()));
+  await createDeleteUserAccountHandler(contas, new FakeAdminOperations())(adminRequest(entrada()));
 
   assert.deepEqual(contas.passos, [`photos:${ALVO}`, `profile:${ALVO}`]);
 });
@@ -110,7 +110,7 @@ test('sem conta e sem perfil não há o que excluir', async () => {
   const contas = new ContasFalsas();
   contas.conta = null;
   contas.perfil = false;
-  const handler = createDeleteUserAccountHandler(contas, new FakeDeletionOperations());
+  const handler = createDeleteUserAccountHandler(contas, new FakeAdminOperations());
 
   await assertHttpsError(handler(adminRequest(entrada())), 'not-found', { operationStatus: 'failed' });
   await assertHttpsError(handler(adminRequest(entrada())), 'not-found', { operationStatus: 'failed' });
@@ -120,16 +120,16 @@ test('sem conta e sem perfil não há o que excluir', async () => {
 test('falha no meio deixa a conta desabilitada e pending; a repetição termina', async () => {
   const contas = new ContasFalsas();
   contas.falharEm = 'profile';
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
   const handler = createDeleteUserAccountHandler(contas, operacoes);
 
   await assertHttpsError(handler(adminRequest(entrada())), 'internal', { operationStatus: 'pending' });
-  assert.equal(operacoes.operations.get(operationId)?.status, 'pending');
+  assert.equal(operacoes.registro()?.status, 'pending');
   assert.deepEqual(contas.passos, [`disable:${ALVO}`, `photos:${ALVO}`]);
   assert.notEqual(contas.conta, null);
 
   await handler(adminRequest(entrada()));
-  assert.equal(operacoes.operations.get(operationId)?.status, 'succeeded');
+  assert.equal(operacoes.registro()?.status, 'succeeded');
   assert.equal(contas.conta, null);
   assert.equal(contas.perfil, false);
 });
@@ -138,8 +138,8 @@ test('pending com conta e perfil já apagados conclui em vez de acusar ausência
   const contas = new ContasFalsas();
   contas.conta = null;
   contas.perfil = false;
-  const operacoes = new FakeDeletionOperations();
-  operacoes.seed({
+  const operacoes = new FakeAdminOperations();
+  operacoes.gravar({
     operationId,
     adminUid: 'admin-uid',
     action: 'deleteUserAccount',
@@ -156,8 +156,8 @@ test('pending com conta e perfil já apagados conclui em vez de acusar ausência
 });
 
 test('um operationId de exclusão de evento não serve para excluir conta', async () => {
-  const operacoes = new FakeDeletionOperations();
-  operacoes.seed({
+  const operacoes = new FakeAdminOperations();
+  operacoes.gravar({
     operationId,
     adminUid: 'admin-uid',
     action: 'deleteEvent',

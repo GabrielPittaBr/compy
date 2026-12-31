@@ -4,12 +4,12 @@ import test from 'node:test';
 import {
   createDeleteOwnEventHandler,
   ownDeletableEventOf,
-  type EventCancelledNotice,
   type OwnDeletableEvent,
   type OwnEventDeletionGateway,
   type OwnEventDeletionTransaction,
 } from '../src/own_event_deletion.js';
-import { assertHttpsError } from './deletion_fakes.js';
+import type { EventCancelledNotice } from '../src/event_notifications.js';
+import { assertHttpsError } from './admin_fakes.js';
 
 const EVENTO = 'evt_1';
 const DONO = 'uid_dono';
