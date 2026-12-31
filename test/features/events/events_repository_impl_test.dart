@@ -204,15 +204,15 @@ void main() {
       );
     });
 
-    test('fetchJoinedBy encontra o evento depois de entrar nele', () async {
+    test('"Participando" encontra o evento depois de entrar nele', () async {
       const uid = 'u_participante_teste';
       store.add(_evento(id: 'evt_p1', criador: 'u_dono_qualquer'));
 
-      expect(await repo.fetchJoinedBy(uid), isEmpty);
+      expect(await repo.watchJoinedActive(uid).first, isEmpty);
       await repo.joinEvent('evt_p1', _usuario(uid));
 
       expect(
-        (await repo.fetchJoinedBy(uid)).map((e) => e.id),
+        (await repo.watchJoinedActive(uid).first).map((e) => e.id),
         contains('evt_p1'),
       );
     });
@@ -250,7 +250,7 @@ void main() {
           store.getById('evt_troca')!.participants.last, isNot(identidadeNova));
 
       expect(
-        (await repo.fetchJoinedBy(identidadeNova.id)).map((e) => e.id),
+        (await repo.watchJoinedActive(identidadeNova.id).first).map((e) => e.id),
         contains('evt_troca'),
       );
     });
@@ -335,7 +335,7 @@ void main() {
     });
 
     test('"Participando" esconde os encerrados', () async {
-      expect(doTeste(await repo.fetchJoinedBy(participante)), abertos);
+      expect(doTeste(await repo.watchJoinedActive(participante).first), abertos);
     });
 
     test('a busca esconde os encerrados', () async {
@@ -345,7 +345,7 @@ void main() {
     test('nas fixtures do mock, o ao vivo aparece e o encerrado não', () async {
       final todos =
           (await repo.fetchPage(pageSize: 500)).items.map((e) => e.id);
-      final doJoao = (await repo.fetchJoinedBy('u_joao')).map((e) => e.id);
+      final doJoao = (await repo.watchJoinedActive('u_joao').first).map((e) => e.id);
 
       expect(todos, contains('evt_005'));
       expect(todos, isNot(contains('evt_006')));

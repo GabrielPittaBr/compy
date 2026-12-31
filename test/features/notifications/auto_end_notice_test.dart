@@ -51,11 +51,8 @@ class _Notificacoes implements NotificationsRepository {
   Stream<List<AppNotification>> watch(String uid) => emissoes.stream;
 
   @override
-  Future<void> markRead(String uid, String notificationId) async =>
-      lidas.add(notificationId);
-
-  @override
-  Future<void> markAllRead(String uid, Iterable<String> ids) async {}
+  Future<void> markRead(String uid, Iterable<String> ids) async =>
+      lidas.addAll(ids);
 }
 
 Future<_Notificacoes> _abrir(WidgetTester tester, UserSummary quem) async {

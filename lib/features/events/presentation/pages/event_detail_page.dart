@@ -10,6 +10,7 @@ import '../../../../shared/widgets/osm_map.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/capitalize.dart';
 import '../../../../core/utils/duration_format.dart';
 import '../../../../core/utils/rating_format.dart';
 import '../../../../shared/models/event.dart';
@@ -168,7 +169,7 @@ class _Body extends ConsumerWidget {
               const SizedBox(height: 8),
               EventInfoRow(
                 icon: Icons.calendar_today_outlined,
-                label: '${_capitalize(dayFormat.format(event.dateTime))}, '
+                label: '${capitalize(dayFormat.format(event.dateTime))}, '
                     '${DurationFormat.timeRange(event.dateTime, event.durationMinutes)}',
               ),
               const SizedBox(height: 8),
@@ -253,11 +254,6 @@ class _Body extends ConsumerWidget {
         ),
       ],
     );
-  }
-
-  String _capitalize(String input) {
-    if (input.isEmpty) return input;
-    return input[0].toUpperCase() + input.substring(1);
   }
 }
 

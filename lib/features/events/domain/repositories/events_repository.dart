@@ -24,10 +24,6 @@ abstract interface class EventsRepository {
   /// sem quebrar nada.
   Future<List<Event>> fetchCreatedBy(String uid, {EventsFilter filter});
 
-  /// Eventos em que [uid] está inscrito — seção "Participando". Mesmas
-  /// características de [fetchCreatedBy].
-  Future<List<Event>> fetchJoinedBy(String uid, {EventsFilter filter});
-
   /// Eventos não encerrados em que [uid] está inscrito, em tempo real e sem
   /// o filtro da folha (tarefa 14). Alimenta o card do evento ao vivo, que
   /// ignora o filtro, e a seção "Participando", que aplica o filtro no

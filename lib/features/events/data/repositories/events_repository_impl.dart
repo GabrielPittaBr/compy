@@ -62,10 +62,7 @@ class EventsRepositoryImpl implements EventsRepository {
       // A página pode encolher (ou esvaziar) com o filtro; o cursor e o
       // hasMore continuam olhando os documentos lidos, e quem pagina é que
       // decide buscar a próxima.
-      items: withoutEnded(
-        snapshot.docs.map((doc) => Event.fromMap(doc.id, doc.data())),
-        now,
-      ),
+      items: withoutEnded(_eventsOf(snapshot), now),
       // Último documento da página — cursor do startAfterDocument.
       cursor: snapshot.docs.isNotEmpty ? snapshot.docs.last : cursor,
       hasMore: snapshot.docs.length == pageSize,
@@ -82,28 +79,14 @@ class EventsRepositoryImpl implements EventsRepository {
       return withoutEnded(
           InMemoryEventsStore.instance.createdBy(uid, filter), now);
     }
-    return _matching(
-      await _remote.fetchCreatedBy(uid, notBefore: openEventsNotBefore(now)),
-      filter,
-      now,
+    final snapshot = await _remote.fetchCreatedBy(
+      uid,
+      notBefore: openEventsNotBefore(now),
     );
-  }
-
-  @override
-  Future<List<Event>> fetchJoinedBy(
-    String uid, {
-    EventsFilter filter = const EventsFilter(),
-  }) async {
-    final now = _clock();
-    if (!kUseFirebaseRepos || _remote == null) {
-      return withoutEnded(
-          InMemoryEventsStore.instance.joinedBy(uid, filter), now);
-    }
-    return _matching(
-      await _remote.fetchJoinedBy(uid, notBefore: openEventsNotBefore(now)),
-      filter,
-      now,
-    );
+    // Filtrar depois de buscar é legítimo aqui porque a lista vem inteira
+    // (ver o datasource); na lista paginada isso produziria páginas quase
+    // vazias.
+    return withoutEnded(_eventsOf(snapshot).where(filter.matches), now);
   }
 
   @override
@@ -115,29 +98,13 @@ class EventsRepositoryImpl implements EventsRepository {
     }
     return _remote
         .watchJoinedBy(uid, notBefore: openEventsNotBefore(_clock()))
-        .map(
-          (snapshot) => withoutEnded(
-            snapshot.docs.map((doc) => Event.fromMap(doc.id, doc.data())),
-            _clock(),
-          ),
-        );
+        .map((snapshot) => withoutEnded(_eventsOf(snapshot), _clock()));
   }
 
-  /// Aplica o filtro depois de buscar — legítimo aqui porque as duas seções
-  /// vêm inteiras (ver `EventsRemoteDataSource.fetchCreatedBy`); na lista
-  /// paginada isso produziria páginas quase vazias.
-  List<Event> _matching(
+  static Iterable<Event> _eventsOf(
     QuerySnapshot<Map<String, dynamic>> snapshot,
-    EventsFilter filter,
-    DateTime now,
-  ) {
-    return withoutEnded(
-      snapshot.docs
-          .map((doc) => Event.fromMap(doc.id, doc.data()))
-          .where(filter.matches),
-      now,
-    );
-  }
+  ) =>
+      snapshot.docs.map((doc) => Event.fromMap(doc.id, doc.data()));
 
   @override
   Future<List<Event>> search(String query) async {
@@ -173,8 +140,8 @@ class EventsRepositoryImpl implements EventsRepository {
 
     final byId = <String, Event>{};
     for (final snapshot in snapshots) {
-      for (final doc in snapshot.docs) {
-        byId[doc.id] = Event.fromMap(doc.id, doc.data());
+      for (final event in _eventsOf(snapshot)) {
+        byId[event.id] = event;
       }
     }
     final results = withoutEnded(byId.values, now)
@@ -208,11 +175,9 @@ class EventsRepositoryImpl implements EventsRepository {
   Future<void> joinEvent(String eventId, UserSummary user) async {
     if (!kUseFirebaseRepos || _remote == null) {
       final store = InMemoryEventsStore.instance;
-      final current = store.getById(eventId);
-      if (current == null) {
-        throw StateError('Evento $eventId não encontrado');
+      if (store.getById(eventId)?.isFull ?? false) {
+        throw const EventFullException();
       }
-      if (current.isFull) throw const EventFullException();
       store.join(eventId, user);
       return;
     }
@@ -225,13 +190,7 @@ class EventsRepositoryImpl implements EventsRepository {
   @override
   Future<void> endEvent(String eventId) async {
     if (!kUseFirebaseRepos || _remote == null) {
-      final store = InMemoryEventsStore.instance;
-      final current = store.getById(eventId);
-      if (current == null) {
-        throw StateError('Evento $eventId não encontrado');
-      }
-      if (current.endedAt != null) throw const EventAlreadyEndedException();
-      store.end(eventId, at: _clock());
+      _openInMemory(eventId).end(eventId, at: _clock());
       return;
     }
     await _remote.end(eventId);
@@ -240,14 +199,20 @@ class EventsRepositoryImpl implements EventsRepository {
   @override
   Future<void> deleteOwnEvent(String eventId, {String? reason}) async {
     if (!kUseFirebaseRepos || _remote == null) {
-      final store = InMemoryEventsStore.instance;
-      final current = store.getById(eventId);
-      if (current == null) return;
-      if (current.endedAt != null) throw const EventAlreadyEndedException();
-      store.delete(eventId, reason: reason, at: _clock());
+      _openInMemory(eventId).delete(eventId, reason: reason, at: _clock());
       return;
     }
     await _remote.deleteOwn(eventId, reason: reason);
+  }
+
+  /// O store do mock, depois de recusar um evento já encerrado — o que as
+  /// regras e a callable fazem no Firebase.
+  static InMemoryEventsStore _openInMemory(String eventId) {
+    final store = InMemoryEventsStore.instance;
+    if (store.getById(eventId)?.endedAt != null) {
+      throw const EventAlreadyEndedException();
+    }
+    return store;
   }
 
   @override

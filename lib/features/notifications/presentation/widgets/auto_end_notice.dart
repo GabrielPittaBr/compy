@@ -67,7 +67,9 @@ class _AutoEndNoticeState extends ConsumerState<AutoEndNotice> {
 
     // Lida já ao mostrar: se o app fechar com o diálogo aberto, ele não
     // volta. Uma falha aqui só faz o aviso reaparecer na próxima abertura.
-    ref.read(markNotificationReadProvider).call(uid, pending.id).ignore();
+    ref
+        .read(markNotificationsReadProvider)
+        .call(uid, <String>[pending.id]).ignore();
     final notification = pending;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _show(notification);

@@ -178,7 +178,7 @@ class _Toolbar extends StatelessWidget {
 String _dayLabel(int day) {
   final friendly = friendlyDate(day);
   if (friendly == shortDate(day)) return friendly;
-  return '${friendly[0].toUpperCase()}${friendly.substring(1)}, ${shortDate(day)}';
+  return '${capitalize(friendly)}, ${shortDate(day)}';
 }
 
 class _Legend extends StatelessWidget {

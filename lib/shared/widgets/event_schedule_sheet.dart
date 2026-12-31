@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/capitalize.dart';
+import '../../core/utils/day_label.dart';
 import '../../core/utils/duration_format.dart';
 import '../models/event.dart';
 import 'app_sheet.dart';
@@ -29,9 +31,6 @@ class _EventScheduleSheet extends StatelessWidget {
     final dateFormat = DateFormat("EEEE, d 'de' MMMM 'de' y", 'pt_BR');
     final timeFormat = DateFormat('HH:mm', 'pt_BR');
     final date = dateFormat.format(start);
-    final endOnSameDay = start.year == end.year &&
-        start.month == end.month &&
-        start.day == end.day;
 
     return SafeArea(
       top: false,
@@ -54,14 +53,14 @@ class _EventScheduleSheet extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 8),
-            Text('${date[0].toUpperCase()}${date.substring(1)}',
+            Text(capitalize(date),
                 style:
                     const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
             Text('${AppStrings.eventStart}: ${timeFormat.format(start)}'),
             const SizedBox(height: 8),
             Text('${AppStrings.eventExpectedEnd}: ${timeFormat.format(end)}'),
-            if (!endOnSameDay) ...<Widget>[
+            if (!DayLabel.isSameDay(start, end)) ...<Widget>[
               const SizedBox(height: 4),
               Text(dateFormat.format(end),
                   style: const TextStyle(color: AppColors.onSurfaceMuted)),

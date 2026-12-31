@@ -21,23 +21,13 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
       : _remote!.watch(uid);
 
   @override
-  Future<void> markRead(String uid, String notificationId) async {
-    if (_mock) {
-      InMemoryNotificationsStore.instance
-          .markRead(uid, notificationId, at: _clock());
-      return;
-    }
-    await _remote!.markRead(uid, notificationId);
-  }
-
-  @override
-  Future<void> markAllRead(String uid, Iterable<String> notificationIds) async {
+  Future<void> markRead(String uid, Iterable<String> notificationIds) async {
     if (notificationIds.isEmpty) return;
     if (_mock) {
       InMemoryNotificationsStore.instance
-          .markAllRead(uid, notificationIds, at: _clock());
+          .markRead(uid, notificationIds, at: _clock());
       return;
     }
-    await _remote!.markAllRead(uid, notificationIds);
+    await _remote!.markRead(uid, notificationIds);
   }
 }

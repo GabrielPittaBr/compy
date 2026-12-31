@@ -14,6 +14,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/providers/clock_providers.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/capitalize.dart';
 import '../../../../core/utils/duration_format.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_place_snapshot.dart';
@@ -590,13 +591,6 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
     });
   }
 
-  /// Garante a inicial maiúscula mesmo em teclado físico, onde o
-  /// [TextCapitalization] do campo não tem efeito.
-  String _capitalizeFirst(String input) {
-    if (input.isEmpty) return input;
-    return input[0].toUpperCase() + input.substring(1);
-  }
-
   Future<void> _submit() async {
     // O relógio pode ter passado do horário escolhido enquanto o resto do
     // formulário era preenchido; o botão só reavalia ao reconstruir.
@@ -626,10 +620,12 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
       final draft = Event(
         id: '', // Firestore gerará o ID
         // Título é opcional: em branco cai no nome padrão da modalidade,
-        // já que a lista e a AppBar de detalhes precisam de um rótulo.
+        // já que a lista e a AppBar de detalhes precisam de um rótulo. A
+        // inicial maiúscula vale para o teclado físico, onde o
+        // [TextCapitalization] do campo não tem efeito.
         title: typedTitle.isEmpty
             ? 'Partida de ${sport.label.toLowerCase()}'
-            : _capitalizeFirst(typedTitle),
+            : capitalize(typedTitle),
         sport: sport,
         location: '${location.name}, ${location.address.city}',
         coordinates: location.coordinates,

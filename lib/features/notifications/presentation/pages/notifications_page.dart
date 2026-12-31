@@ -43,7 +43,7 @@ class NotificationsPage extends ConsumerWidget {
                   title: AppStrings.notificationsNew,
                   action: TextButton(
                     onPressed: () => ref
-                        .read(markAllNotificationsReadProvider)
+                        .read(markNotificationsReadProvider)
                         .call(uid, unread.map((n) => n.id)),
                     child: const Text(AppStrings.notificationsMarkAllRead),
                   ),
@@ -98,8 +98,8 @@ class _NotificationTile extends ConsumerWidget {
       // Marcar como lida não segura a navegação; uma falha aqui só deixa o
       // ponto azul para a próxima vez.
       ref
-          .read(markNotificationReadProvider)
-          .call(uid, notification.id)
+          .read(markNotificationsReadProvider)
+          .call(uid, <String>[notification.id])
           .ignore();
     }
     if (notification.type == AppNotificationType.eventCancelled) {

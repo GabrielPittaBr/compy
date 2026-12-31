@@ -53,10 +53,9 @@ class HomeRepositoryImpl implements HomeRepository {
     // O limite inferior da consulta não pega tudo — um evento curto que
     // terminou de manhã, ou um encerrado à mão, ainda cai na janela —, então
     // o status no relógio tira os encerrados do que sobrou.
-    final now = _clock();
-    return <Event>[
-      for (final event in docs.map((d) => Event.fromMap(d.id, d.data())))
-        if (event.statusAt(now) != EventStatus.ended) event,
-    ];
+    return withoutEnded(
+      docs.map((d) => Event.fromMap(d.id, d.data())),
+      _clock(),
+    );
   }
 }

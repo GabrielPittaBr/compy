@@ -45,14 +45,11 @@ class InMemoryEventsStore {
   List<Event> createdBy(String uid, EventsFilter filter) =>
       _sortedByDate((e) => e.creator.id == uid, filter);
 
-  /// Eventos em que [uid] está inscrito — espelha
+  /// Eventos em que [uid] está inscrito, em tempo real — espelha
   /// `where('participantIds', arrayContains: uid).orderBy('dateTime')`.
-  List<Event> joinedBy(String uid, EventsFilter filter) =>
-      _sortedByDate((e) => e.participantIds.contains(uid), filter);
-
-  /// [joinedBy] em tempo real, sem filtro da folha.
   Stream<List<Event>> watchJoinedBy(String uid) =>
-      watchAll().map((_) => joinedBy(uid, const EventsFilter()));
+      watchAll().map((_) => _sortedByDate(
+          (e) => e.participantIds.contains(uid), const EventsFilter()));
 
   /// As duas seções não são paginadas, então (ao contrário da lista
   /// principal) podem ordenar em memória sem risco de cursor inconsistente.
@@ -74,13 +71,7 @@ class InMemoryEventsStore {
     return null;
   }
 
-  Event? getById(String id) {
-    try {
-      return _events.firstWhere((e) => e.id == id);
-    } catch (_) {
-      return null;
-    }
-  }
+  Event? getById(String id) => _find(_events, id);
 
   /// Adiciona o usuário [user] aos participantes de [eventId] e
   /// decrementa as vagas restantes. Idempotente: se o usuário já está

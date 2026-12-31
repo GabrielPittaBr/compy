@@ -30,12 +30,8 @@ final watchNotificationsProvider = Provider<WatchNotifications>(
   (ref) => WatchNotifications(ref.watch(notificationsRepositoryProvider)),
 );
 
-final markNotificationReadProvider = Provider<MarkNotificationRead>(
-  (ref) => MarkNotificationRead(ref.watch(notificationsRepositoryProvider)),
-);
-
-final markAllNotificationsReadProvider = Provider<MarkAllNotificationsRead>(
-  (ref) => MarkAllNotificationsRead(ref.watch(notificationsRepositoryProvider)),
+final markNotificationsReadProvider = Provider<MarkNotificationsRead>(
+  (ref) => MarkNotificationsRead(ref.watch(notificationsRepositoryProvider)),
 );
 
 /// Notificações do usuário logado, em tempo real (tarefa 14).

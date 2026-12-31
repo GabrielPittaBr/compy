@@ -44,18 +44,13 @@ class _Notificacoes implements NotificationsRepository {
   _Notificacoes(this.lista);
 
   final List<AppNotification> lista;
-  final List<String> lidas = <String>[];
   final List<List<String>> lotes = <List<String>>[];
 
   @override
   Stream<List<AppNotification>> watch(String uid) => Stream.value(lista);
 
   @override
-  Future<void> markRead(String uid, String notificationId) async =>
-      lidas.add(notificationId);
-
-  @override
-  Future<void> markAllRead(String uid, Iterable<String> ids) async =>
+  Future<void> markRead(String uid, Iterable<String> ids) async =>
       lotes.add(ids.toList());
 }
 
@@ -132,7 +127,9 @@ void main() {
     await tester.tap(find.text('Rachão terminou'));
     await tester.pumpAndSettle();
 
-    expect(repositorio.lidas, <String>['eventEnded_evt_rachao']);
+    expect(repositorio.lotes, <List<String>>[
+      <String>['eventEnded_evt_rachao'],
+    ]);
     expect(find.text('avaliação evt_rachao'), findsOneWidget);
   });
 
@@ -143,7 +140,7 @@ void main() {
     await tester.tap(find.text('Peladinha de Quinta terminou'));
     await tester.pumpAndSettle();
 
-    expect(repositorio.lidas, isEmpty);
+    expect(repositorio.lotes, isEmpty);
     expect(find.text('detalhe evt_pelada'), findsOneWidget);
   });
 
