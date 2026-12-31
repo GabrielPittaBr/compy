@@ -5,22 +5,10 @@ import { HttpsError } from 'firebase-functions/v2/https';
 
 import {
   createSetUserSuspensionHandler,
-  SuspensionOperationConflictError,
   type SuspensionAuthGateway,
   type SuspensionAuthUser,
-  type SuspensionOperation,
-  type SuspensionOperationInput,
-  type SuspensionOperationsGateway,
 } from '../src/user_suspension.js';
-import type { AdministrativeCallableRequest } from '../src/admin_auth_read.js';
-
-const operationId = 'a04988af-ccba-4c4e-a0d2-df5c56be31d6';
-const completedAt = new Date('2026-09-25T12:00:00.000Z');
-
-const adminRequest = (data: unknown): AdministrativeCallableRequest => ({
-  data,
-  auth: { uid: 'admin-uid', token: { admin: true } },
-});
+import { adminRequest, assertHttpsError, completedAt, FakeAdminOperations, operationId } from './admin_fakes.js';
 
 const validInput = (overrides: Record<string, unknown> = {}) => ({
   uid: 'target-uid',
@@ -52,63 +40,9 @@ function createAuthGateway(overrides: Partial<SuspensionAuthGateway> = {}): Susp
   };
 }
 
-class FakeOperationsGateway implements SuspensionOperationsGateway {
-  finalOperations = new Map<string, SuspensionOperation>();
-
-  async claim(input: SuspensionOperationInput) {
-    const existing = this.finalOperations.get(input.operationId);
-    if (existing === undefined) {
-      const operation: SuspensionOperation = { ...input, status: 'pending' };
-      this.finalOperations.set(input.operationId, operation);
-      return { created: true, operation };
-    }
-    if (
-      existing.adminUid !== input.adminUid
-      || existing.targetUid !== input.targetUid
-      || existing.action !== input.action
-      || existing.reason !== input.reason
-    ) {
-      throw new SuspensionOperationConflictError();
-    }
-    return { created: false, operation: existing };
-  }
-
-  async succeed(operationIdValue: string, finalDisabled: boolean): Promise<SuspensionOperation> {
-    const existing = this.finalOperations.get(operationIdValue);
-    assert.ok(existing);
-    const operation = existing.status === 'pending'
-        ? { ...existing, status: 'succeeded' as const, finalDisabled, completedAt }
-        : existing;
-    this.finalOperations.set(operationIdValue, operation);
-    return operation;
-  }
-
-  async fail(operationIdValue: string, failureCode: 'not-found' | 'permission-denied' | 'failed-precondition' | 'internal'): Promise<SuspensionOperation> {
-    const existing = this.finalOperations.get(operationIdValue);
-    assert.ok(existing);
-    const operation = existing.status === 'pending'
-        ? { ...existing, status: 'failed' as const, failureCode, completedAt }
-        : existing;
-    this.finalOperations.set(operationIdValue, operation);
-    return operation;
-  }
-
-  seed(operation: SuspensionOperation): void {
-    this.finalOperations.set(operation.operationId, operation);
-  }
-}
-
-async function assertHttpsError(operation: Promise<unknown>, code: HttpsError['code']): Promise<void> {
-  await assert.rejects(operation, (error: unknown) => {
-    assert.ok(error instanceof HttpsError);
-    assert.equal(error.code, code);
-    return true;
-  });
-}
-
 test('suspensão cria operação, desabilita Auth, revoga token e retorna contrato mínimo', async () => {
   const auth = createAuthGateway();
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   const result = await handler(adminRequest(validInput({ reason: '  Violação   comprovada das regras da comunidade. ' })));
@@ -121,12 +55,12 @@ test('suspensão cria operação, desabilita Auth, revoga token e retorna contra
   });
   assert.deepEqual(auth.updated, [{ uid: 'target-uid', disabled: true }]);
   assert.deepEqual(auth.revocations, ['target-uid']);
-  assert.equal(operations.finalOperations.get(operationId)?.reason, 'Violação comprovada das regras da comunidade.');
+  assert.equal(operations.registro()?.reason, 'Violação comprovada das regras da comunidade.');
 });
 
 test('reativação habilita Auth sem revogar tokens antigos', async () => {
   const auth = createAuthGateway({ getUser: async () => ({ uid: 'target-uid', disabled: true }) });
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   const result = await handler(adminRequest(validInput({ action: 'reactivate' })));
@@ -137,7 +71,7 @@ test('reativação habilita Auth sem revogar tokens antigos', async () => {
 });
 
 test('rejeita autenticação, payload, autoação e operação em administrador', async () => {
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(
     createAuthGateway({ getUser: async () => ({ uid: 'target-uid', disabled: false, customClaims: { admin: true } }) }),
     operations,
@@ -153,7 +87,7 @@ test('rejeita autenticação, payload, autoação e operação em administrador'
 
 test('operação repetida sucedida devolve resultado persistido sem tocar Auth', async () => {
   const auth = createAuthGateway();
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   await handler(adminRequest(validInput()));
@@ -164,7 +98,7 @@ test('operação repetida sucedida devolve resultado persistido sem tocar Auth',
 });
 
 test('operationId com parâmetros diferentes é rejeitado', async () => {
-  const handler = createSetUserSuspensionHandler(createAuthGateway(), new FakeOperationsGateway());
+  const handler = createSetUserSuspensionHandler(createAuthGateway(), new FakeAdminOperations());
 
   await handler(adminRequest(validInput()));
   await assertHttpsError(handler(adminRequest(validInput({ reason: 'Outro motivo administrativo válido.' }))), 'already-exists');
@@ -172,7 +106,7 @@ test('operationId com parâmetros diferentes é rejeitado', async () => {
 
 test('estado já desejado falha e repetição devolve a mesma falha', async () => {
   const auth = createAuthGateway({ getUser: async () => ({ uid: 'target-uid', disabled: true }) });
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   await assertHttpsError(handler(adminRequest(validInput())), 'failed-precondition');
@@ -182,8 +116,8 @@ test('estado já desejado falha e repetição devolve a mesma falha', async () =
 
 test('pending já suspensa reaplica revogação e reconcilia sucesso', async () => {
   const auth = createAuthGateway({ getUser: async () => ({ uid: 'target-uid', disabled: true }) });
-  const operations = new FakeOperationsGateway();
-  operations.seed({
+  const operations = new FakeAdminOperations();
+  operations.gravar({
     operationId,
     adminUid: 'admin-uid',
     targetUid: 'target-uid',
@@ -219,7 +153,7 @@ test('falha após alterar Auth preserva pending para reconciliação segura', as
       revocations.push(uid);
     },
   };
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   await assert.rejects(
@@ -231,7 +165,7 @@ test('falha após alterar Auth preserva pending para reconciliação segura', as
       return true;
     },
   );
-  assert.equal(operations.finalOperations.get(operationId)?.status, 'pending');
+  assert.equal(operations.registro()?.status, 'pending');
 
   const result = await handler(adminRequest(validInput()));
   assert.equal(result.disabled, true);
@@ -243,11 +177,11 @@ test('conta ausente vira falha sanitizada e não vaza erro do Admin SDK', async 
   const auth = createAuthGateway({
     getUser: async () => Promise.reject({ code: 'auth/user-not-found', message: 'private token' }),
   });
-  const operations = new FakeOperationsGateway();
+  const operations = new FakeAdminOperations();
   const handler = createSetUserSuspensionHandler(auth, operations);
 
   await assertHttpsError(handler(adminRequest(validInput())), 'not-found');
-  assert.equal(operations.finalOperations.get(operationId)?.failureCode, 'not-found');
+  assert.equal(operations.registro()?.failureCode, 'not-found');
   await assert.rejects(
     handler(adminRequest(validInput())),
     (error: unknown) => {

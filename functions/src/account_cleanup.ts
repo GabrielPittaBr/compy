@@ -1,13 +1,13 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
 import { onDocumentDeleted } from 'firebase-functions/v2/firestore';
 
-import { deleteDocuments } from './admin_deletion.js';
 import { administrativeFunctionsRegion } from './config.js';
 import { createFirestoreEventDeletionGateway } from './event_deletion.js';
 import { creatorIdOf, participantIdsOf, toStringList } from './event_documents.js';
+import { eventCancelledNotification, eventCancelledNotificationId } from './event_notifications.js';
+import { createIfAbsent, deleteDocuments } from './firestore_writes.js';
 import { mapInParallel } from './parallel.js';
-import { notificationExpiresAt } from './retention.js';
+import { deleteProfileDocuments, deleteProfilePhotos } from './profile_data.js';
 
 /**
  * Limpeza da exclusão de conta (chore/lgpd; LGPD arts. 15–16 e Marco Civil,
@@ -40,9 +40,6 @@ export const deletedAccountSummary = (uid: string) => ({
   handle: '',
   avatarUrl: '',
 });
-
-/** Id determinístico: a reentrega do gatilho não duplica o aviso. */
-export const eventCancelledNotificationId = (eventId: string) => `eventCancelled_${eventId}`;
 
 export interface CleanupEvent {
   readonly id: string;
@@ -194,36 +191,17 @@ const millisOf = (value: unknown): number | null => {
   return null;
 };
 
-/** Código gRPC ALREADY_EXISTS, que o `create` devolve. */
-const grpcAlreadyExists = 6;
 const writeChunk = 400;
 
 export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
   const firestore = getFirestore();
   const eventDeletion = createFirestoreEventDeletionGateway();
 
-  const notifyCancelled = async (uid: string, action: Extract<EventCleanupAction, { kind: 'cancel' }>) => {
-    const ref = firestore.collection('users').doc(uid).collection('notifications')
-      .doc(eventCancelledNotificationId(action.eventId));
-    try {
-      await ref.create({
-        type: 'eventCancelled',
-        eventId: action.eventId,
-        eventTitle: action.eventTitle,
-        sport: action.sport,
-        creatorId: '',
-        endedAutomatically: false,
-        createdAt: Timestamp.now(),
-        readAt: null,
-        completedAt: null,
-        expiresAt: notificationExpiresAt(),
-      });
-    } catch (error) {
-      if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === grpcAlreadyExists)) {
-        throw error;
-      }
-    }
-  };
+  const notifyCancelled = (uid: string, { eventId, eventTitle, sport }: Extract<EventCleanupAction, { kind: 'cancel' }>) =>
+    createIfAbsent(
+      firestore.collection('users').doc(uid).collection('notifications').doc(eventCancelledNotificationId(eventId)),
+      eventCancelledNotification({ eventId, eventTitle, sport, creatorId: '', reason: null }),
+    );
 
   return {
     profileExists: async (uid) => (await firestore.collection('users').doc(uid).get()).exists,
@@ -302,15 +280,8 @@ export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
       return ratings.size;
     },
 
-    deleteStorage: async (uid) => {
-      await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/` });
-    },
-
-    deletePrivateData: async (uid) => {
-      const usernames = await firestore.collection('usernames').where('uid', '==', uid).get();
-      await deleteDocuments(firestore, usernames.docs.map((doc) => doc.ref));
-      await firestore.recursiveDelete(firestore.collection('users').doc(uid));
-    },
+    deleteStorage: deleteProfilePhotos,
+    deletePrivateData: (uid) => deleteProfileDocuments(firestore, uid),
   };
 }
 

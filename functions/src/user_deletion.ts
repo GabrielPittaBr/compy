@@ -1,18 +1,21 @@
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { administrativeCallableOptions, type AdministrativeCallableRequest } from './admin_auth_read.js';
 import {
-  createFirestoreDeletionOperationsGateway,
-  deleteDocuments,
-  parseDeletionInput,
-  refuseDeletion,
+  administrativeCallableOptions,
   requireAdministrator,
-  runDeletionOperation,
-  type DeletionOperationsGateway,
-} from './admin_deletion.js';
+  type AdministrativeCallableRequest,
+} from './admin_callable.js';
+import { deletionMessages, parseDeletionInput } from './admin_deletion.js';
+import {
+  createFirestoreAdminOperationsGateway,
+  refuseOperation,
+  runAdminOperation,
+  type AdminOperationsGateway,
+} from './admin_operations.js';
+import { deleteProfileDocuments, deleteProfilePhotos } from './profile_data.js';
+import { isAccountNotFound } from './sdk_errors.js';
 
 export interface DeletableAuthAccount {
   readonly uid: string;
@@ -56,7 +59,7 @@ export interface UserAccountDeletionResult {
  */
 export function createDeleteUserAccountHandler(
   accounts: AccountDeletionGateway,
-  operations: DeletionOperationsGateway,
+  operations: AdminOperationsGateway,
 ) {
   return async (request: AdministrativeCallableRequest): Promise<UserAccountDeletionResult> => {
     const adminUid = requireAdministrator(request);
@@ -65,25 +68,21 @@ export function createDeleteUserAccountHandler(
       throw new HttpsError('failed-precondition', 'Um Administrador não pode excluir a própria conta.');
     }
     const uid = input.targetId;
-    const result = await runDeletionOperation(operations, input, async ({ isNew }) => {
+    const completedAt = await runAdminOperation(operations, input, deletionMessages, async ({ isNew }) => {
       const account = await accounts.getAccount(uid);
-      if (account?.customClaims?.admin === true) refuseDeletion('permission-denied');
+      if (account?.customClaims?.admin === true) refuseOperation('permission-denied');
       // Perfil sem conta (registro órfão) pode ser excluído; sem nenhum dos
       // dois não há o que excluir. Numa repetição, a tentativa anterior pode
       // já ter apagado os dois.
-      if (account === null && isNew && !(await accounts.hasProfile(uid))) refuseDeletion('not-found');
+      if (account === null && isNew && !(await accounts.hasProfile(uid))) refuseOperation('not-found');
 
       if (account !== null) await accounts.disable(uid);
       await accounts.deletePhotos(uid);
       await accounts.deleteProfileData(uid);
       if (account !== null) await accounts.deleteAccount(uid);
     });
-    return { uid: result.targetId, completedAt: result.completedAt };
+    return { uid, completedAt };
   };
-}
-
-function isUserNotFound(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'auth/user-not-found';
 }
 
 export function createFirebaseAccountDeletionGateway(): AccountDeletionGateway {
@@ -94,7 +93,7 @@ export function createFirebaseAccountDeletionGateway(): AccountDeletionGateway {
         const user = await getAuth().getUser(uid);
         return { uid: user.uid, ...(user.customClaims === undefined ? {} : { customClaims: user.customClaims }) };
       } catch (error) {
-        if (isUserNotFound(error)) return null;
+        if (isAccountNotFound(error)) return null;
         throw error;
       }
     },
@@ -103,28 +102,20 @@ export function createFirebaseAccountDeletionGateway(): AccountDeletionGateway {
       await getAuth().updateUser(uid, { disabled: true });
       await getAuth().revokeRefreshTokens(uid);
     },
-    deletePhotos: async (uid) => {
-      await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/` });
-    },
-    // A reserva é procurada pelo uid, e não derivada do handle: numa
-    // repetição o perfil (e com ele o handle) pode já ter sido apagado.
-    deleteProfileData: async (uid) => {
-      const usernames = await firestore.collection('usernames').where('uid', '==', uid).get();
-      await deleteDocuments(firestore, usernames.docs.map((doc) => doc.ref));
-      await firestore.recursiveDelete(firestore.collection('users').doc(uid));
-    },
+    deletePhotos: deleteProfilePhotos,
+    deleteProfileData: (uid) => deleteProfileDocuments(firestore, uid),
     deleteAccount: async (uid) => {
       try {
         await getAuth().deleteUser(uid);
       } catch (error) {
-        if (!isUserNotFound(error)) throw error;
+        if (!isAccountNotFound(error)) throw error;
       }
     },
   };
 }
 
 export const deleteUserAccount = onCall(administrativeCallableOptions, (request) =>
-  createDeleteUserAccountHandler(createFirebaseAccountDeletionGateway(), createFirestoreDeletionOperationsGateway())(
+  createDeleteUserAccountHandler(createFirebaseAccountDeletionGateway(), createFirestoreAdminOperationsGateway())(
     request,
   ),
 );

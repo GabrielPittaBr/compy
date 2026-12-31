@@ -1,13 +1,46 @@
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 
 import { administrativeFunctionsRegion } from './config.js';
 import { creatorIdOf, participantIdsOf } from './event_documents.js';
+import { createIfAbsent } from './firestore_writes.js';
 import { mapInParallel } from './parallel.js';
 import { notificationExpiresAt } from './retention.js';
 
 /** Id determinístico: a reentrega do gatilho não duplica a notificação. */
 export const eventEndedNotificationId = (eventId: string) => `eventEnded_${eventId}`;
+
+/** Id determinístico do aviso de cancelamento, no mesmo esquema do `eventEnded_`. */
+export const eventCancelledNotificationId = (eventId: string) => `eventCancelled_${eventId}`;
+
+export interface EventCancelledNotice {
+  readonly eventId: string;
+  readonly eventTitle: string;
+  readonly sport: string;
+  /** Vazio quando a conta de quem organizava foi excluída. */
+  readonly creatorId: string;
+  readonly reason: string | null;
+}
+
+/**
+ * O documento do aviso `eventCancelled`. [cancelledBy] só vem quando quem
+ * organizava excluiu o evento, e é o que separa os dois textos no app; sem
+ * ele, o evento caiu com a exclusão da conta.
+ */
+export const eventCancelledNotification = (notice: EventCancelledNotice, cancelledBy?: 'organizer') => ({
+  type: 'eventCancelled',
+  eventId: notice.eventId,
+  eventTitle: notice.eventTitle,
+  sport: notice.sport,
+  creatorId: notice.creatorId,
+  endedAutomatically: false,
+  ...(cancelledBy === undefined ? {} : { cancelledBy }),
+  ...(notice.reason === null ? {} : { reason: notice.reason }),
+  createdAt: Timestamp.now(),
+  readAt: null,
+  completedAt: null,
+  expiresAt: notificationExpiresAt(),
+});
 
 /** Rascunho de uma notificação `eventEnded` para um participante. */
 export interface EventEndedNotificationDraft {
@@ -71,38 +104,25 @@ export function createOnEventEndedHandler(gateway: NotificationsGateway) {
   };
 }
 
-/** Código gRPC ALREADY_EXISTS, que o `create` devolve. */
-const grpcAlreadyExists = 6;
-
 export function createFirestoreNotificationsGateway(): NotificationsGateway {
   const firestore = getFirestore();
   return {
-    // `create`, e nunca `set`: numa reentrega, o `set` zeraria o `readAt` de
+    // Criar, e nunca `set`: numa reentrega, o `set` zeraria o `readAt` de
     // quem já leu.
-    createIfAbsent: async (draft) => {
-      const ref = firestore.collection('users').doc(draft.uid).collection('notifications').doc(draft.id);
-      try {
-        await ref.create({
-          type: 'eventEnded',
-          eventId: draft.eventId,
-          eventTitle: draft.eventTitle,
-          sport: draft.sport,
-          creatorId: draft.creatorId,
-          endedAutomatically: draft.endedAutomatically,
-          createdAt: FieldValue.serverTimestamp(),
-          readAt: draft.readOnCreate ? FieldValue.serverTimestamp() : null,
-          completedAt: null,
-          // Apagada pela política de TTL depois de 90 dias (retention.ts).
-          expiresAt: notificationExpiresAt(),
-        });
-        return true;
-      } catch (error) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === grpcAlreadyExists) {
-          return false;
-        }
-        throw error;
-      }
-    },
+    createIfAbsent: (draft) =>
+      createIfAbsent(firestore.collection('users').doc(draft.uid).collection('notifications').doc(draft.id), {
+        type: 'eventEnded',
+        eventId: draft.eventId,
+        eventTitle: draft.eventTitle,
+        sport: draft.sport,
+        creatorId: draft.creatorId,
+        endedAutomatically: draft.endedAutomatically,
+        createdAt: FieldValue.serverTimestamp(),
+        readAt: draft.readOnCreate ? FieldValue.serverTimestamp() : null,
+        completedAt: null,
+        // Apagada pela política de TTL depois de 90 dias (retention.ts).
+        expiresAt: notificationExpiresAt(),
+      }),
   };
 }
 
