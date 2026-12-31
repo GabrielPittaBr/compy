@@ -1,6 +1,3 @@
-import 'package:latlong2/latlong.dart';
-
-import '../../../../core/constants/app_geo.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/sport.dart';
 import '../entities/sport_category.dart';
@@ -14,10 +11,8 @@ abstract interface class HomeRepository {
   /// carrossel reflete o perfil do usuário; vazio cai no trio padrão.
   List<SportCategory> getCategories({List<Sport> favoriteSports});
 
-  /// Eventos dentro de [radiusKm] a partir de [center], ordenados por
-  /// distância crescente (RF03 — proximidade real).
-  Future<List<Event>> fetchNearbyEvents(
-    LatLng center, {
-    double radiusKm = AppGeo.nearbyRadiusKm,
-  });
+  /// Próximos eventos ainda não encerrados, na ordem da data. Não recebe a
+  /// posição: a consulta é a mesma para qualquer uma, e o recorte por
+  /// distância é do `GetNearbyEvents`.
+  Future<List<Event>> fetchOpenEvents();
 }

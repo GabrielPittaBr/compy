@@ -129,7 +129,7 @@ Future<_Repositorio> _abrir(
       myEventsProvider.overrideWith((ref) async => const <Event>[]),
       joinedActiveEventsProvider
           .overrideWith((ref) => Stream<List<Event>>.value(const <Event>[])),
-      nearbyEventsProvider.overrideWith((ref) async => const <Event>[]),
+      openEventsProvider.overrideWith((ref) async => const <Event>[]),
     ],
     child: MaterialApp.router(routerConfig: router),
   ));

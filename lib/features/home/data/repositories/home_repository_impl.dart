@@ -1,7 +1,4 @@
-import 'package:latlong2/latlong.dart';
-
 import '../../../../core/constants/app_flags.dart';
-import '../../../../core/constants/app_geo.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_status.dart';
 import '../../../../shared/models/sport.dart';
@@ -21,8 +18,6 @@ class HomeRepositoryImpl implements HomeRepository {
 
   /// "Agora" usado para esconder os encerrados (D17, tarefa 14).
   final DateTime Function() _clock;
-
-  static const Distance _distance = Distance();
 
   /// Trio exibido enquanto não há favoritos do usuário.
   static const List<Sport> _defaultCategorySports = <Sport>[
@@ -47,10 +42,7 @@ class HomeRepositoryImpl implements HomeRepository {
   }
 
   @override
-  Future<List<Event>> fetchNearbyEvents(
-    LatLng center, {
-    double radiusKm = AppGeo.nearbyRadiusKm,
-  }) async {
+  Future<List<Event>> fetchOpenEvents() async {
     if (!kUseFirebaseRepos || _remote == null) {
       // return MockEvents.nearby;
       return const <Event>[];
@@ -58,24 +50,13 @@ class HomeRepositoryImpl implements HomeRepository {
 
     final docs =
         await _remote.fetchEvents(notBefore: openEventsNotBefore(_clock()));
-    // O lote vem ordenado por data; aqui recortamos pelo raio e
-    // reordenamos por proximidade (RF03). O limite inferior da consulta
-    // não pega tudo — um evento curto que terminou de manhã, ou um
-    // encerrado à mão, ainda cai na janela —, então o status no relógio
-    // tira os encerrados do que sobrou.
+    // O limite inferior da consulta não pega tudo — um evento curto que
+    // terminou de manhã, ou um encerrado à mão, ainda cai na janela —, então
+    // o status no relógio tira os encerrados do que sobrou.
     final now = _clock();
-    final events = <({Event event, double km})>[];
-    for (final doc in docs) {
-      final event = Event.fromMap(doc.id, doc.data());
-      if (event.statusAt(now) == EventStatus.ended) continue;
-      final km = _distance.as(
-        LengthUnit.Kilometer,
-        center,
-        event.coordinates,
-      );
-      if (km <= radiusKm) events.add((event: event, km: km));
-    }
-    events.sort((a, b) => a.km.compareTo(b.km));
-    return <Event>[for (final e in events) e.event];
+    return <Event>[
+      for (final event in docs.map((d) => Event.fromMap(d.id, d.data())))
+        if (event.statusAt(now) != EventStatus.ended) event,
+    ];
   }
 }
