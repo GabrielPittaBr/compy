@@ -51,11 +51,18 @@ class FirebaseAdminAuthGateway implements AdminAuthGateway {
 
   @override
   Future<AdminAuthCandidate?> refreshCurrentSession() async {
-    await _auth.currentUser?.reload();
-    final user = _auth.currentUser;
-    if (user == null) return null;
+    final current = _auth.currentUser;
+    if (current == null) return null;
 
-    final tokenResult = await user.getIdTokenResult(true);
+    // A conta (e-mail confirmado, provedor) e o token (claim `admin`) são
+    // conferidos ao mesmo tempo. Se qualquer uma falhar, a sessão não vale.
+    final (_, tokenResult) = await (
+      current.reload(),
+      current.getIdTokenResult(true),
+    ).wait;
+    final user = _auth.currentUser;
+    // Conta trocada no meio: o claim de uma não pode liberar a outra.
+    if (user == null || user.uid != current.uid) return null;
     return AdminAuthCandidate(
       uid: user.uid,
       email: user.email,
@@ -92,6 +99,7 @@ class AdminAuthController extends ChangeNotifier {
 
   final AdminAuthGateway _gateway;
   StreamSubscription<void>? _subscription;
+  Future<void>? _resolving;
   AdminAccessState _state = AdminAccessState.loading;
   AdminSession? _session;
   String? _loginError;
@@ -115,7 +123,13 @@ class AdminAuthController extends ChangeNotifier {
     }
   }
 
-  Future<void> _resolveSession() async {
+  /// Uma validação por vez. Abrir o painel e entrar chegam aqui por dois
+  /// caminhos, o evento do Firebase e a própria chamada: o segundo espera o
+  /// resultado do primeiro em vez de validar tudo de novo.
+  Future<void> _resolveSession() =>
+      _resolving ??= _validateSession().whenComplete(() => _resolving = null);
+
+  Future<void> _validateSession() async {
     _state = AdminAccessState.loading;
     notifyListeners();
 
