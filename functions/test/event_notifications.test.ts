@@ -106,3 +106,23 @@ test('a reentrega do gatilho não duplica nada', async () => {
   assert.equal(await handler(EVENTO, aberto, encerradoAMao), 0);
   assert.equal(gateway.criadas.size, 3);
 });
+
+test('todos são avisados juntos, e a falha de um não deixa os outros sem aviso', async () => {
+  const avisados: string[] = [];
+  let rodando = 0;
+  let pico = 0;
+  const handler = createOnEventEndedHandler({
+    createIfAbsent: async ({ uid }) => {
+      pico = Math.max(pico, ++rodando);
+      await new Promise((pronto) => setTimeout(pronto, 1));
+      rodando--;
+      if (uid === CRIADOR) throw new Error('unavailable');
+      avisados.push(uid);
+      return true;
+    },
+  });
+
+  await assert.rejects(handler(EVENTO, aberto, encerradoAMao), /unavailable/);
+  assert.deepEqual(avisados, ['uid_bruno', 'uid_carla']);
+  assert.equal(pico, 3);
+});
