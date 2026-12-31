@@ -1037,6 +1037,7 @@ class _AdminUserTile extends StatelessWidget {
     final muted = TextStyle(color: theme.colorScheme.onSurfaceVariant);
     final profile = item.profile;
     final (status, tone) = switch (item.authState) {
+      AdminUserAuthState.loading => ('Verificando…', AdminStatusTone.neutral),
       AdminUserAuthState.active => ('Ativa', AdminStatusTone.positive),
       AdminUserAuthState.suspended => ('Suspensa', AdminStatusTone.negative),
       AdminUserAuthState.notFound => (
