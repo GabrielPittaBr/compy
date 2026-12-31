@@ -42,7 +42,13 @@ final locationAccessProvider = FutureProvider<LocationAccess>((ref) async {
   }
 });
 
-/// Posição atual do usuário, **só se ele já permitiu**.
+/// Posição do usuário, **só se ele já permitiu**: primeiro a última que o
+/// aparelho conhece, que sai na hora, e depois a do GPS, que pode levar até
+/// 10 s dentro de casa.
+///
+/// Quem lê não deve segurar a tela por ela: use o `valueOrNull` com
+/// [AppGeo.taquaraCenter] no lugar enquanto não chega, e a tela se ajusta a
+/// cada emissão (ver `nearbyEventsProvider`).
 ///
 /// **Nunca lança.** Sem permissão, serviço desligado, GPS mudo ou até o
 /// plugin indisponível na plataforma — tudo cai no centro de Taquara
@@ -54,26 +60,39 @@ final locationAccessProvider = FutureProvider<LocationAccess>((ref) async {
 /// nunca é gravada nem enviada ao servidor (Política de Privacidade, seção 2).
 ///
 /// Use `ref.invalidate(userPositionProvider)` para reconsultar.
-final userPositionProvider = FutureProvider<LatLng>((ref) async {
+final userPositionProvider = StreamProvider<LatLng>((ref) async* {
   final access = await ref.watch(locationAccessProvider.future);
-  if (access != LocationAccess.granted) return AppGeo.taquaraCenter;
-  try {
-    final position = await Geolocator.getCurrentPosition(
+  if (access != LocationAccess.granted) {
+    yield AppGeo.taquaraCenter;
+    return;
+  }
+
+  final last = await _positionOrNull(Geolocator.getLastKnownPosition);
+  if (last != null) yield last;
+
+  final current = await _positionOrNull(
+    () => Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
         timeLimit: Duration(seconds: 10),
       ),
-    );
-    return LatLng(position.latitude, position.longitude);
-  } catch (_) {
-    // Timeout/erro do GPS: tenta a última posição conhecida antes de
-    // desistir para o centro do município.
-    try {
-      final last = await Geolocator.getLastKnownPosition();
-      if (last != null) return LatLng(last.latitude, last.longitude);
-    } catch (_) {
-      // Plugin indisponível — segue para o fallback.
-    }
-    return AppGeo.taquaraCenter;
+    ),
+  );
+  if (current != null) {
+    yield current;
+  } else if (last == null) {
+    yield AppGeo.taquaraCenter;
   }
 });
+
+/// GPS mudo, timeout ou plugin indisponível viram `null`.
+Future<LatLng?> _positionOrNull(Future<Position?> Function() read) async {
+  try {
+    final position = await read();
+    return position == null
+        ? null
+        : LatLng(position.latitude, position.longitude);
+  } catch (_) {
+    return null;
+  }
+}

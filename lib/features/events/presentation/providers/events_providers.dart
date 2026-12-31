@@ -239,7 +239,7 @@ void invalidateEventLists(WidgetRef ref) {
   ref.invalidate(paginatedEventsProvider);
   ref.invalidate(myEventsProvider);
   ref.invalidate(joinedActiveEventsProvider);
-  ref.invalidate(nearbyEventsProvider);
+  ref.invalidate(openEventsProvider);
 }
 
 /// Detalhe de um evento por id, em tempo real (tarefa 14): um join ou um

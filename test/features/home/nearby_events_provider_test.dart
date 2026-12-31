@@ -2,27 +2,21 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:mvp_compy/core/constants/app_geo.dart';
-import 'package:mvp_compy/core/providers/location_providers.dart';
 import 'package:mvp_compy/features/auth/domain/entities/auth_user.dart';
 import 'package:mvp_compy/features/auth/presentation/providers/auth_providers.dart';
 import 'package:mvp_compy/features/home/data/repositories/home_repository_impl.dart';
 import 'package:mvp_compy/features/home/presentation/providers/home_providers.dart';
 import 'package:mvp_compy/shared/models/event.dart';
 
-/// Conta quantas vezes a consulta geográfica foi aberta.
+/// Conta quantas vezes os eventos foram lidos.
 class _CountingHomeRepository extends HomeRepositoryImpl {
   _CountingHomeRepository() : super(null);
 
-  int subscriptions = 0;
+  int reads = 0;
 
   @override
-  Future<List<Event>> fetchNearbyEvents(
-    LatLng center, {
-    double radiusKm = AppGeo.nearbyRadiusKm,
-  }) async {
-    subscriptions++;
+  Future<List<Event>> fetchOpenEvents() async {
+    reads++;
     return const <Event>[];
   }
 }
@@ -43,24 +37,23 @@ void main() {
     final container = ProviderContainer(
       overrides: <Override>[
         authStateProvider.overrideWith((_) => auth.stream),
-        userPositionProvider.overrideWith((_) async => AppGeo.taquaraCenter),
         homeRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
-    container.listen(nearbyEventsProvider, (_, __) {});
+    container.listen(openEventsProvider, (_, __) {});
 
     auth.add(_user('ana'));
-    await container.read(nearbyEventsProvider.future);
-    final afterLogin = repository.subscriptions;
+    await container.read(openEventsProvider.future);
+    final afterLogin = repository.reads;
 
     // Logout seguido de outro login, sem reiniciar o app.
     auth.add(null);
     await Future<void>.delayed(Duration.zero);
     auth.add(_user('bia'));
     await Future<void>.delayed(Duration.zero);
-    await container.read(nearbyEventsProvider.future);
+    await container.read(openEventsProvider.future);
 
-    expect(repository.subscriptions, greaterThan(afterLogin));
+    expect(repository.reads, greaterThan(afterLogin));
   });
 }
