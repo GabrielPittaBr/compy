@@ -34,6 +34,9 @@ npm test --prefix tools/firestore-rules-tests      # runs the rules suite agains
 # Admin panel (run inside admin/) and its Cloud Functions
 flutter test                                       # admin widget/unit tests
 npm test --prefix functions                        # builds and runs the Functions tests
+
+# Code nearly identical to something that already exists (also runs inside `flutter test`)
+dart tools/near-copies/near_copies.dart
 ```
 
 ## Firebase Setup (Required Before Running)
@@ -61,6 +64,21 @@ features/<name>/
 
 **Mock vs. Firestore:** Every feature has both a mock datasource and a Firestore datasource. The repository implementation checks `firebaseEnabled && kUseFirebaseRepos` to decide which to use. Prefer keeping mocks in sync with Firestore schemas.
 
+## Reuse Before Writing
+
+Near-identical widgets, helpers, queries and callables used to be regenerated feature by feature, and one of the copies carried a bug the others did not have. Before writing one:
+
+1. **Look it up** in `docs/pecas-reutilizaveis.md` ("what you need → what to use"). Read the section of the package you are changing: app, admin panel, Functions or venue panel.
+2. **It almost fits?** Add a parameter to the existing piece instead of writing a sibling.
+3. **It does not exist and a second place will need it?** Put it in the package's shared folder and add it to the catalog in the same commit.
+
+Two tests in the app's suite enforce this on every PR:
+
+- `test/tools/near_copies_test.dart` fails when a class, method or function is 75% or more identical to another one in the same package (95% for very short ones). Merge the two; a pair that only looks alike goes in `tools/near-copies/accepted.dart` with the reason. Never loosen the thresholds to get a change through.
+- `test/tools/reusable_pieces_test.dart` fails when a public declaration of a shared folder is missing from the catalog, or when the catalog names something that is gone.
+
+The first test sees copied code, not the same idea written differently, so a green run does not replace step 1.
+
 ## Git Workflow
 
 Gitflow: `main` (stable) ← `develop` ← work branches. PRs target `develop`; releases merge `develop` → `main`.
@@ -83,6 +101,7 @@ Every change you make to the repository gets a note in `docs/caderno_de_campo/` 
 
 | File | Purpose |
 |------|---------|
+| `docs/pecas-reutilizaveis.md` | Catalog of the reusable pieces of every package — read it before writing a widget, helper, query or callable |
 | `lib/core/constants/app_flags.dart` | `kUseFirebaseRepos` toggle (mock vs. Firebase) |
 | `lib/core/routes/app_router.dart` | GoRouter config — all routes defined here |
 | `lib/core/theme/app_colors.dart` | Color palette (WCAG AA — do not change arbitrarily) |
@@ -93,7 +112,7 @@ Every change you make to the repository gets a note in `docs/caderno_de_campo/` 
 ## Conventions
 
 - All UI strings go in `app_strings.dart` (PT-BR, future i18n ready).
-- New shared widgets go in `lib/shared/widgets/`.
+- New shared widgets go in `lib/shared/widgets/` and in `docs/pecas-reutilizaveis.md`.
 - Models use `Equatable` for value equality (required for Riverpod provider caching).
 - Page transitions are platform-aware: FadeUpwards on Android/Windows/Linux; Cupertino on iOS/macOS — do not add explicit transitions on individual routes.
 - Login is required (email/password or Google); `authRedirect()` in `app_router.dart` gates every route — see `docs/autenticacao.md` for the flow and troubleshooting.
