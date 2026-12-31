@@ -3,6 +3,7 @@ import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 
 import { administrativeFunctionsRegion } from './config.js';
 import { creatorIdOf, participantIdsOf } from './event_documents.js';
+import { mapInParallel } from './parallel.js';
 import { notificationExpiresAt } from './retention.js';
 
 /** Id determinístico: a reentrega do gatilho não duplica a notificação. */
@@ -64,11 +65,9 @@ export function createOnEventEndedHandler(gateway: NotificationsGateway) {
     before: Record<string, unknown> | undefined,
     after: Record<string, unknown> | undefined,
   ): Promise<number> => {
-    let created = 0;
-    for (const draft of planEventEndedNotifications(eventId, before, after)) {
-      if (await gateway.createIfAbsent(draft)) created++;
-    }
-    return created;
+    const drafts = planEventEndedNotifications(eventId, before, after);
+    const created = await mapInParallel(drafts, (draft) => gateway.createIfAbsent(draft));
+    return created.filter(Boolean).length;
   };
 }
 

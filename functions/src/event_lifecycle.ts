@@ -2,6 +2,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 
 import { administrativeFunctionsRegion } from './config.js';
+import { mapInParallel } from './parallel.js';
 
 /**
  * Folga depois do fim previsto em que o evento ainda conta como acontecendo.
@@ -46,13 +47,12 @@ export function createAutoEndOverdueEventsHandler(gateway: AutoEndGateway, now: 
   return async (): Promise<number> => {
     const cutoff = new Date(now().getTime() - eventEndToleranceMs);
     const from = new Date(cutoff.getTime() - autoEndLookbackMs);
-    let ended = 0;
-    for (const candidate of await gateway.listEndsAtBetween(from, cutoff)) {
-      if (candidate.hasEndedAt) continue;
-      const endedAt = new Date(candidate.endsAt.getTime() + eventEndToleranceMs);
-      if (await gateway.endIfStillOpen(candidate.id, endedAt)) ended++;
-    }
-    return ended;
+    const candidates = await gateway.listEndsAtBetween(from, cutoff);
+    const ended = await mapInParallel(
+      candidates.filter((candidate) => !candidate.hasEndedAt),
+      ({ id, endsAt }) => gateway.endIfStillOpen(id, new Date(endsAt.getTime() + eventEndToleranceMs)),
+    );
+    return ended.filter(Boolean).length;
   };
 }
 
