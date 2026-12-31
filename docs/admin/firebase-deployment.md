@@ -279,6 +279,19 @@ ambiente. O build fica em `admin/build/web`. Antes de publicar, confirme que o
 site ID de Hosting associado ao target `admin` e o domínio autorizado no App
 Check são os valores reais do projeto.
 
+No fim do build, `admin/tool/prepare_release.dart` leva o app e os assets para
+`release/<id>/`, em que o id sai do próprio conteúdo. O `firebase.json` manda o
+navegador guardar essa pasta por um ano e conferir todo o resto a cada visita.
+Por isso publique sempre o build feito pelo script: um `flutter build web`
+sozinho funciona, mas fica sem esse cache. Depois do primeiro deploy, confira a
+regra com o endereço que aparece no `index.html`:
+
+```powershell
+curl.exe -sI https://<SITE_ID>.web.app/release/<id>/main.dart.js
+```
+
+A resposta deve trazer `cache-control: public, max-age=31536000, immutable`.
+
 Deploy seletivo, manual e com a conta Firebase autenticada:
 
 ```powershell
