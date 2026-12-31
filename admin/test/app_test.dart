@@ -521,6 +521,11 @@ class _FakeAdminUsersRepository implements AdminUsersRepository {
     cursor: null,
     isFromCache: false,
   );
+
+  @override
+  Future<Map<String, AdminUserAuthState>> loadAuthStates(
+    List<String> uids,
+  ) async => const <String, AdminUserAuthState>{};
 }
 
 class _FakeAdminEventsRepository implements AdminEventsRepository {

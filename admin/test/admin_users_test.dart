@@ -4,6 +4,7 @@ import 'package:compy_admin/features/events/data/admin_events_repository.dart';
 import 'package:compy_admin/features/users/data/admin_users_repository.dart';
 import 'package:compy_admin/features/users/presentation/admin_users_controller.dart';
 import 'package:compy_admin/features/users/presentation/admin_users_pages.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,6 +159,48 @@ void main() {
     });
   });
 
+  group('loadAuthStates', () {
+    Future<Map<String, AdminUserAuthState>> load(
+      Future<Object?> Function() answer,
+    ) => FirebaseAdminUsersRepository(
+      firestore: _Firestore(),
+      callableClient: AdminUsersCallableClient(
+        invoker: (_, _) => answer(),
+      ),
+    ).loadAuthStates(<String>['ana', 'bia', 'caio']);
+
+    test('conta que a Callable não devolve não existe no Auth', () async {
+      expect(
+        await load(
+          () async => <String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{'uid': 'ana', 'disabled': false},
+              <String, Object?>{'uid': 'bia', 'disabled': true},
+              <String, Object?>{'uid': 'de outra página', 'disabled': true},
+            ],
+          },
+        ),
+        <String, AdminUserAuthState>{
+          'ana': AdminUserAuthState.active,
+          'bia': AdminUserAuthState.suspended,
+          'caio': AdminUserAuthState.notFound,
+        },
+      );
+    });
+
+    test('falha ou resposta inválida deixa o estado indisponível', () async {
+      for (final answer in <Future<Object?> Function()>[
+        () async => throw StateError('sem rede'),
+        () async => <String, Object?>{'items': 'x'},
+      ]) {
+        expect(
+          (await load(answer)).values,
+          everyElement(AdminUserAuthState.unavailable),
+        );
+      }
+    });
+  });
+
   group('AdminUsersController', () {
     test(
       'pagina com cursor e preserva cada estado Auth, inclusive falha',
@@ -207,6 +250,65 @@ void main() {
         controller.dispose();
       },
     );
+
+    test('os perfis aparecem antes do estado da conta', () async {
+      final repo = _FakeUsersRepository()
+        ..pages.add(_loadingPage(<String>['ana', 'bia'], cursor: 'p1'))
+        ..pages.add(_loadingPage(<String>['caio']));
+      final controller = AdminUsersController(repo);
+      Map<String, AdminUserAuthState> states() => <String, AdminUserAuthState>{
+        for (final item in controller.state.items)
+          item.profile.uid: item.authState,
+      };
+
+      await controller.search(AdminUserSearchType.name, '');
+      expect(controller.state.isLoading, isFalse);
+      expect(states().values, everyElement(AdminUserAuthState.loading));
+
+      // A página seguinte não espera o estado da primeira, e cada resposta
+      // completa só os perfis dela.
+      await controller.loadNextPage();
+      expect(repo.authStateCalls.map((call) => call.$1), <List<String>>[
+        <String>['ana', 'bia'],
+        <String>['caio'],
+      ]);
+      repo.authStateCalls.first.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+        'bia': AdminUserAuthState.suspended,
+      });
+      await pumpEventQueue();
+      expect(states(), <String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+        'bia': AdminUserAuthState.suspended,
+        'caio': AdminUserAuthState.loading,
+      });
+      controller.dispose();
+    });
+
+    test('estado de uma busca antiga não mexe na nova nem na página fechada',
+        () async {
+      final repo = _FakeUsersRepository()
+        ..pages.add(_loadingPage(<String>['ana']))
+        ..pages.add(_loadingPage(<String>['ana']));
+      final controller = AdminUsersController(repo);
+      await controller.search(AdminUserSearchType.name, 'a');
+      await controller.search(AdminUserSearchType.name, 'an');
+
+      repo.authStateCalls.first.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.suspended,
+      });
+      await pumpEventQueue();
+      expect(
+        controller.state.items.single.authState,
+        AdminUserAuthState.loading,
+      );
+
+      controller.dispose();
+      repo.authStateCalls.last.$2.complete(<String, AdminUserAuthState>{
+        'ana': AdminUserAuthState.active,
+      });
+      await pumpEventQueue();
+    });
 
     test(
       'UID e e-mail usam apenas consulta exata, sem consulta de lista',
@@ -291,6 +393,28 @@ void main() {
 
     expect(repo.searchCalls.last.type, AdminUserSearchType.handle);
     expect(repo.searchCalls.last.query, '@Ma');
+  });
+
+  testWidgets('o nome já aparece enquanto o estado da conta é verificado', (
+    tester,
+  ) async {
+    final repo = _FakeUsersRepository()
+      ..pages.add(_loadingPage(<String>['Júlia']));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AdminUsersPage(repository: repo)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Júlia'), findsOneWidget);
+    expect(find.text('Verificando…'), findsOneWidget);
+
+    repo.authStateCalls.single.$2.complete(<String, AdminUserAuthState>{
+      'Júlia': AdminUserAuthState.active,
+    });
+    await tester.pump();
+    expect(find.text('Verificando…'), findsNothing);
+    expect(find.text('Ativa'), findsOneWidget);
   });
 
   testWidgets(
@@ -909,6 +1033,17 @@ AdminUserDetailsResult _details(String uid, {bool disabled = false}) =>
       authUnavailable: false,
     );
 
+AdminUsersPageSnapshot _loadingPage(List<String> uids, {String? cursor}) =>
+    AdminUsersPageSnapshot(
+      items: <AdminUserListItem>[
+        for (final uid in uids) _item(uid, AdminUserAuthState.loading),
+      ],
+      cursor: cursor == null ? null : _Cursor(cursor),
+      isFromCache: false,
+    );
+
+class _Firestore extends Fake implements FirebaseFirestore {}
+
 class _Cursor implements AdminUserCursor {
   const _Cursor(this.label);
   final String label;
@@ -1005,6 +1140,19 @@ class _FakeUsersRepository implements AdminUsersRepository {
       );
     }
     return pages.removeAt(0);
+  }
+
+  /// Uma resposta pendente por página pedida, para o teste soltar quando
+  /// quiser.
+  final List<(List<String>, Completer<Map<String, AdminUserAuthState>>)>
+  authStateCalls =
+      <(List<String>, Completer<Map<String, AdminUserAuthState>>)>[];
+
+  @override
+  Future<Map<String, AdminUserAuthState>> loadAuthStates(List<String> uids) {
+    final resposta = Completer<Map<String, AdminUserAuthState>>();
+    authStateCalls.add((uids, resposta));
+    return resposta.future;
   }
 }
 

@@ -6,7 +6,8 @@ import '../../places/data/admin_places_repository.dart';
 
 enum AdminUserSearchType { name, handle, uid, email }
 
-enum AdminUserAuthState { active, suspended, notFound, unavailable }
+/// `loading`: o perfil já apareceu e o estado da conta ainda está vindo.
+enum AdminUserAuthState { loading, active, suspended, notFound, unavailable }
 
 enum AdminUserSuspensionAction { suspend, reactivate }
 
@@ -305,11 +306,17 @@ String normalizeAdminSuspensionReason(String value) =>
     normalizeAdminReason(value);
 
 abstract interface class AdminUsersRepository {
+  /// Página de perfis, com o estado da conta ainda em `loading`.
   Future<AdminUsersPageSnapshot> searchProfiles(
     AdminUserSearchType type,
     String query, {
     AdminUserCursor? after,
   });
+
+  /// Estado da conta de cada uid. Separado da busca porque vem de uma Callable,
+  /// que leva segundos quando está adormecida. Não falha: sem resposta, todos
+  /// ficam `unavailable`.
+  Future<Map<String, AdminUserAuthState>> loadAuthStates(List<String> uids);
 
   Future<AdminUserDetailsResult?> findExact(
     AdminUserSearchType type,
@@ -371,20 +378,14 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
       request = request.startAfterDocument(after.document);
     }
     final result = await request.limit(AdminUsersQueryPlan.pageSize).get();
-    final profiles = result.docs
-        .map((doc) => AdminUserProfile.fromDocument(doc.id, doc.data()))
-        .toList(growable: false);
-    final statuses = await _loadAuthStatuses(profiles);
-    final items = profiles
-        .map(
-          (profile) => AdminUserListItem(
-            profile: profile,
-            authState: statuses[profile.uid] ?? AdminUserAuthState.notFound,
-          ),
-        )
-        .toList(growable: false);
     return AdminUsersPageSnapshot(
-      items: items,
+      items: <AdminUserListItem>[
+        for (final doc in result.docs)
+          AdminUserListItem(
+            profile: AdminUserProfile.fromDocument(doc.id, doc.data()),
+            authState: AdminUserAuthState.loading,
+          ),
+      ],
       cursor: result.docs.length == AdminUsersQueryPlan.pageSize
           ? _FirestoreAdminUserCursor(result.docs.last)
           : null,
@@ -392,18 +393,20 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
     );
   }
 
-  Future<Map<String, AdminUserAuthState>> _loadAuthStatuses(
-    List<AdminUserProfile> profiles,
+  @override
+  Future<Map<String, AdminUserAuthState>> loadAuthStates(
+    List<String> uids,
   ) async {
-    if (profiles.isEmpty) return const <String, AdminUserAuthState>{};
+    if (uids.isEmpty) return const <String, AdminUserAuthState>{};
     try {
-      final data = await _callableClient.getAdminUsersAuthStatus(
-        profiles.map((profile) => profile.uid).toList(growable: false),
-      );
+      final data = await _callableClient.getAdminUsersAuthStatus(uids);
       if (data is! Map || data['items'] is! List) {
         throw const FormatException('Retorno de estado Auth inválido.');
       }
-      final found = <String, AdminUserAuthState>{};
+      // Conta que a Callable não devolver não existe no Auth.
+      final states = <String, AdminUserAuthState>{
+        for (final uid in uids) uid: AdminUserAuthState.notFound,
+      };
       for (final item in (data['items'] as List)) {
         if (item is! Map ||
             item['uid'] is! String ||
@@ -411,17 +414,16 @@ class FirebaseAdminUsersRepository implements AdminUsersRepository {
           throw const FormatException('Retorno de estado Auth inválido.');
         }
         final uid = item['uid'] as String;
-        if (profiles.any((profile) => profile.uid == uid)) {
-          found[uid] = item['disabled'] as bool
+        if (states.containsKey(uid)) {
+          states[uid] = item['disabled'] as bool
               ? AdminUserAuthState.suspended
               : AdminUserAuthState.active;
         }
       }
-      return found;
+      return states;
     } on Object {
       return <String, AdminUserAuthState>{
-        for (final profile in profiles)
-          profile.uid: AdminUserAuthState.unavailable,
+        for (final uid in uids) uid: AdminUserAuthState.unavailable,
       };
     }
   }

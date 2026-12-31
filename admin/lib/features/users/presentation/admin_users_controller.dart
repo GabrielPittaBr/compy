@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/admin_users_repository.dart';
@@ -168,6 +170,7 @@ class AdminUsersController extends ChangeNotifier {
       );
       _retryingMore = false;
       notifyListeners();
+      unawaited(_completeAuthStates(generation, page.items));
     } on Object catch (error) {
       if (generation != _generation) return;
       _state = _state.copyWith(
@@ -177,5 +180,37 @@ class AdminUsersController extends ChangeNotifier {
       );
       notifyListeners();
     }
+  }
+
+  /// Preenche o estado da conta nos perfis que já estão na tela.
+  Future<void> _completeAuthStates(
+    int generation,
+    List<AdminUserListItem> items,
+  ) async {
+    final uids = <String>[
+      for (final item in items)
+        if (item.authState == AdminUserAuthState.loading) item.profile.uid,
+    ];
+    if (uids.isEmpty) return;
+    final states = await _repository.loadAuthStates(uids);
+    if (generation != _generation) return;
+    _state = _state.copyWith(
+      items: List<AdminUserListItem>.unmodifiable(
+        _state.items.map(
+          (item) => AdminUserListItem(
+            profile: item.profile,
+            authState: states[item.profile.uid] ?? item.authState,
+          ),
+        ),
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    // Resposta que chegar depois de a página fechar não tem a quem avisar.
+    _generation++;
+    super.dispose();
   }
 }
