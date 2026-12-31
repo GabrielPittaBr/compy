@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_network_image.dart';
 import '../../../../shared/models/sport_place.dart';
 import 'place_rating_row.dart';
 
@@ -198,16 +198,12 @@ class _PlaceImageCarouselState extends State<_PlaceImageCarousel> {
               return Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  CachedNetworkImage(
-                    imageUrl: image.url,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => Container(
-                      color: AppColors.surfaceMuted,
-                      child: Icon(
-                        widget.place.primarySport.icon,
-                        size: 60,
-                        color: widget.place.primarySport.color,
-                      ),
+                  AppNetworkImage(
+                    url: image.url,
+                    fallback: Icon(
+                      widget.place.primarySport.icon,
+                      size: 60,
+                      color: widget.place.primarySport.color,
                     ),
                   ),
                   if (image.source?.isNotEmpty == true)

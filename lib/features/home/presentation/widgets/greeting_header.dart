@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/initial_avatar.dart';
 
 /// Cabeçalho da home: avatar à esquerda, título "Compy" no centro, sino e
 /// engrenagem à direita, e abaixo a saudação "Oi, {nome}".
@@ -72,16 +73,12 @@ class GreetingHeader extends StatelessWidget {
                 // esquerda continuar alinhada com a saudação logo abaixo.
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(0, 6, 12, 6),
-                  child: CircleAvatar(
+                  child: InitialAvatar(
+                    name: userName,
                     radius: 18,
-                    backgroundColor: AppColors.surfaceMuted,
-                    backgroundImage: CachedNetworkImageProvider(
-                      // Vazio também cai na inicial: `CachedNetworkImageProvider('')`
-                      // estoura, e perfis antigos podem não ter o campo.
-                      avatarUrl == null || avatarUrl!.isEmpty
-                          ? AppAssets.avatar(userName)
-                          : avatarUrl!,
-                    ),
+                    image: AppAssets.isPlaceholderAvatar(avatarUrl)
+                        ? null
+                        : CachedNetworkImageProvider(avatarUrl!),
                   ),
                 ),
               ),
