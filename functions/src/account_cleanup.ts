@@ -6,6 +6,7 @@ import { deleteDocuments } from './admin_deletion.js';
 import { administrativeFunctionsRegion } from './config.js';
 import { createFirestoreEventDeletionGateway } from './event_deletion.js';
 import { creatorIdOf, participantIdsOf, toStringList } from './event_documents.js';
+import { mapInParallel } from './parallel.js';
 import { notificationExpiresAt } from './retention.js';
 
 /**
@@ -162,16 +163,14 @@ export function createAccountCleanupHandler(gateway: AccountCleanupGateway, now:
       };
     }
 
-    let eventsCancelled = 0;
-    let eventsUpdated = 0;
-    for (const eventId of new Set(await gateway.eventIdsOf(uid))) {
-      const result = await gateway.cleanEvent(eventId, uid, now());
-      if (result === 'cancelled') eventsCancelled++;
-      if (result === 'updated') eventsUpdated++;
-    }
-
-    const conversations = await gateway.conversationIdsOf(uid);
-    for (const conversationId of conversations) await gateway.cleanConversation(conversationId, uid);
+    const events = await mapInParallel(
+      new Set(await gateway.eventIdsOf(uid)),
+      (eventId) => gateway.cleanEvent(eventId, uid, now()),
+    );
+    const conversations = await mapInParallel(
+      await gateway.conversationIdsOf(uid),
+      (conversationId) => gateway.cleanConversation(conversationId, uid),
+    );
 
     const ratingsAnonymized = await gateway.anonymizeRatingsBy(uid);
     const ratingsDeleted = await gateway.deleteRatingsAbout(uid);
@@ -180,8 +179,8 @@ export function createAccountCleanupHandler(gateway: AccountCleanupGateway, now:
 
     return {
       skipped: false,
-      eventsCancelled,
-      eventsUpdated,
+      eventsCancelled: events.filter((result) => result === 'cancelled').length,
+      eventsUpdated: events.filter((result) => result === 'updated').length,
       conversations: conversations.length,
       ratingsAnonymized,
       ratingsDeleted,
@@ -248,7 +247,7 @@ export function createFirestoreAccountCleanupGateway(): AccountCleanupGateway {
       });
 
       if (action.kind === 'cancel') {
-        for (const participant of action.notifyUids) await notifyCancelled(participant, action);
+        await mapInParallel(action.notifyUids, (participant) => notifyCancelled(participant, action));
         const deletable = await eventDeletion.readEvent(eventId);
         if (deletable !== null) await eventDeletion.deleteEvent(eventId, deletable);
         return 'cancelled';

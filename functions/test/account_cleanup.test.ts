@@ -168,4 +168,16 @@ describe('createAccountCleanupHandler', () => {
     gateway.cleanConversation = async () => { throw new Error('unavailable'); };
     await assert.rejects(createAccountCleanupHandler(gateway, () => now)(uid), /unavailable/);
   });
+
+  it('uma conversa com falha não impede as outras, e as etapas seguintes esperam o retry', async () => {
+    const gateway = new FakeCleanupGateway();
+    const limpas: string[] = [];
+    gateway.cleanConversation = async (id) => {
+      if (id === 'c1') throw new Error('unavailable');
+      limpas.push(id);
+    };
+    await assert.rejects(createAccountCleanupHandler(gateway, () => now)(uid), /unavailable/);
+    assert.deepEqual(limpas, ['c2']);
+    assert.ok(!gateway.calls.includes('private'));
+  });
 });
