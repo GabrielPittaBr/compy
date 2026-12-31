@@ -18,6 +18,8 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <!-- Para a tela de abertura no celular; o Flutter troca pela dele ao iniciar. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Painel Administrativo do COMPY.">
 
   <!-- iOS meta tags & icons -->
@@ -31,16 +33,103 @@
 
   <title>COMPY Admin</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    Tela de abertura: aparece na hora e cobre o tempo de baixar o Flutter.
+    Repete a tela "Preparando o painel" do app (lib/app.dart) e a quadra de
+    AdminCourtSurface (lib/core/theme/admin_court.dart), para uma dar lugar à
+    outra sem salto.
+  -->
+  <style>
+    #abertura {
+      --linha: 1.5px solid rgb(255 255 255 / 14%);
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      padding: 24px;
+      background: #1f3a8a;
+      color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+      text-align: center;
+    }
+    #abertura strong {
+      margin: 60px 0 8px;
+      font: 600 28px/1.15 "Arial Narrow", system-ui, sans-serif;
+    }
+    #abertura span { opacity: 0.8; }
+    #abertura .giro {
+      width: 22px;
+      height: 22px;
+      margin-top: 28px;
+      border: 3px solid transparent;
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: giro 1s linear infinite;
+    }
+    @keyframes giro { to { transform: rotate(1turn); } }
+
+    .quadra {
+      position: absolute;
+      inset: 16px;
+      overflow: hidden;
+      border: var(--linha);
+    }
+    .quadra i {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      box-sizing: border-box;
+      aspect-ratio: 1;
+      height: 60%;
+      border: var(--linha);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .quadra .centro { height: 40%; }
+    .quadra .esquerda { left: 0; }
+    .quadra .direita { left: 100%; }
+    .quadra .meio {
+      aspect-ratio: auto;
+      width: 0;
+      height: 100%;
+      border-width: 0 0 0 1.5px;
+      border-radius: 0;
+    }
+    /* Em pé, como no app: a quadra gira e as medidas seguem a largura. */
+    @media (max-aspect-ratio: 1/1) {
+      .quadra i { width: 60%; height: auto; }
+      .quadra .centro { width: 40%; height: auto; }
+      .quadra .esquerda { top: 0; left: 50%; }
+      .quadra .direita { top: 100%; left: 50%; }
+      .quadra .meio { width: 100%; height: 0; border-width: 1.5px 0 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #abertura .giro { animation-duration: 4s; }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="abertura" role="status">
+    <div class="quadra" aria-hidden="true">
+      <i class="meio"></i><i class="centro"></i>
+      <i class="esquerda"></i><i class="direita"></i>
+    </div>
+    <strong>Preparando o painel</strong>
+    <span>Conectando com os serviços do COMPY.</span>
+    <div class="giro" aria-hidden="true"></div>
+  </div>
+  <script>
+    addEventListener(
+      'flutter-first-frame',
+      () => document.getElementById('abertura').remove(),
+      { once: true },
+    );
+  </script>
+  <!-- Carregador do Flutter na própria página: uma ida a menos ao servidor. -->
+  <script>
+    {{flutter_bootstrap_js}}
+  </script>
 </body>
 </html>
