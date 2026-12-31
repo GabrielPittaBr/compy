@@ -11,6 +11,7 @@ import '../../../../core/constants/app_links.dart';
 import '../../../../core/services/avatar_storage.dart';
 import '../../../../core/services/firebase_service.dart';
 import '../../../../core/utils/age_rules.dart';
+import '../../../../core/utils/stream_switch.dart';
 import '../../../../core/utils/text_normalizer.dart';
 import '../../../../shared/models/sport.dart';
 import '../../domain/entities/auth_user.dart';
@@ -68,11 +69,43 @@ class AuthRemoteDataSource {
   /// emissão que faz o nome corrigido chegar à saudação da Home sem exigir
   /// reinício do app. O custo é uma leitura extra em `users/{uid}` por
   /// emissão (inclui a renovação de token, ~1x/hora).
-  Stream<AuthUser?> authState() {
-    return _auth.userChanges().asyncMap((User? firebaseUser) async {
-      if (firebaseUser == null) return null;
-      return _toAuthUser(firebaseUser);
-    });
+  ///
+  /// Quem já terminou o cadastro entra pela cópia guardada no aparelho, sem
+  /// esperar a rede, e a leitura do servidor corrige depois se algo mudou. A
+  /// splash esperava essa leitura a cada abertura do app, e sem internet
+  /// terminava em erro. Um sair ou trocar de conta vale na hora: cancela a
+  /// leitura que ainda estiver em curso.
+  Stream<AuthUser?> authState() => _auth.userChanges().switchMap(
+        (User? firebaseUser) => firebaseUser == null
+            ? Stream<AuthUser?>.value(null)
+            : _authUserStream(firebaseUser),
+      );
+
+  Stream<AuthUser?> _authUserStream(User firebaseUser) async* {
+    final AuthUser? cached = await _cachedAuthUser(firebaseUser);
+    if (cached != null) yield cached;
+    try {
+      final AuthUser fresh = await _toAuthUser(firebaseUser);
+      if (fresh != cached) yield fresh;
+    } on ProfileLookupFailedException {
+      // Sem rede, quem entrou pela cópia local continua dentro.
+      if (cached == null) rethrow;
+    }
+  }
+
+  /// O usuário segundo a cópia local, ou `null` quando ela não basta para
+  /// passar pelo guard. Só serve para confirmar um cadastro completo: "não
+  /// tem username" ou "não aceitou os Termos" é o servidor que diz.
+  Future<AuthUser?> _cachedAuthUser(User firebaseUser) async {
+    try {
+      final AuthUser user =
+          await _toAuthUser(firebaseUser, source: Source.cache);
+      final bool complete =
+          user.hasUsername && user.hasCurrentConsent && user.hasFavoriteSports;
+      return complete ? user : null;
+    } on ProfileLookupFailedException {
+      return null;
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -512,11 +545,17 @@ class AuthRemoteDataSource {
   // ─────────────────────────────────────────────────────────────────────────
 
   /// Uma leitura de `users/{uid}` alimenta os dois sinais do guard.
-  Future<AuthUser> _toAuthUser(User firebaseUser) async {
+  Future<AuthUser> _toAuthUser(
+    User firebaseUser, {
+    Source source = Source.serverAndCache,
+  }) async {
     final List<Map<String, dynamic>?> docs = await Future.wait(
       <Future<Map<String, dynamic>?>>[
-        _fetchUserData(firebaseUser.uid),
-        _fetchConsent(firebaseUser.uid),
+        _fetchDocument(
+          _firestore.collection('users').doc(firebaseUser.uid),
+          source,
+        ),
+        _fetchDocument(_consentRef(firebaseUser.uid), source),
       ],
     );
     final Map<String, dynamic>? data = docs[0];
@@ -536,20 +575,6 @@ class AuthRemoteDataSource {
     );
   }
 
-  /// Lê `users/{uid}/private/consent`. Como em [_fetchUserData], falha de
-  /// leitura estoura: "não consegui saber" não pode virar "nunca aceitou",
-  /// senão quem já aceitou seria mandado de volta para o aceite.
-  Future<Map<String, dynamic>?> _fetchConsent(String uid) async {
-    try {
-      final DocumentSnapshot<Map<String, dynamic>> doc =
-          await _consentRef(uid).get().timeout(_profileLookupTimeout);
-      return doc.exists ? doc.data() : null;
-    } catch (error) {
-      debugPrint('[Auth] leitura do aceite de users/$uid falhou: $error');
-      throw ProfileLookupFailedException(error);
-    }
-  }
-
   /// A foto do Google chega com 96 px (`...=s96-c`), o que fica borrado no
   /// círculo do perfil. O próprio Google serve outros tamanhos trocando o
   /// sufixo; URL sem ele passa intacta.
@@ -557,21 +582,29 @@ class AuthRemoteDataSource {
   static String? largeGooglePhoto(String? url) =>
       url?.replaceFirst(RegExp(r'=s\d+-c$'), '=s400-c');
 
-  /// Lê `users/{uid}`. `null` quando o documento ainda não existe.
+  /// Lê `users/{uid}` ou o aceite dele. `null` quando o documento ainda não
+  /// existe.
   ///
-  /// Falha de leitura **estoura** em vez de devolver "não tem perfil". Mentir
-  /// era o bug: um usuário já cadastrado com internet lenta batia no timeout,
-  /// era tratado como novo e mandado para `/username` — onde confirmar o
-  /// próprio username dava "username já em uso". Um erro explícito na tela é
-  /// pior de ver e melhor de viver do que um cadastro fantasma.
-  Future<Map<String, dynamic>?> _fetchUserData(String uid) async {
+  /// Falha de leitura **estoura** em vez de devolver "não tem perfil" ou
+  /// "nunca aceitou". Mentir era o bug: um usuário já cadastrado com internet
+  /// lenta batia no timeout, era tratado como novo e mandado para `/username`
+  /// — onde confirmar o próprio username dava "username já em uso". Um erro
+  /// explícito na tela é pior de ver e melhor de viver do que um cadastro
+  /// fantasma.
+  Future<Map<String, dynamic>?> _fetchDocument(
+    DocumentReference<Map<String, dynamic>> ref,
+    Source source,
+  ) async {
     try {
-      final DocumentSnapshot<Map<String, dynamic>> doc =
-          await _firestore.collection('users').doc(uid).get()
-              .timeout(_profileLookupTimeout);
+      final DocumentSnapshot<Map<String, dynamic>> doc = await ref
+          .get(GetOptions(source: source))
+          .timeout(_profileLookupTimeout);
       return doc.exists ? (doc.data() ?? <String, dynamic>{}) : null;
     } catch (error) {
-      debugPrint('[Auth] leitura de users/$uid falhou: $error');
+      // Não estar na cópia local é normal: a primeira entrada no aparelho.
+      if (source != Source.cache) {
+        debugPrint('[Auth] leitura de ${ref.path} falhou: $error');
+      }
       throw ProfileLookupFailedException(error);
     }
   }
