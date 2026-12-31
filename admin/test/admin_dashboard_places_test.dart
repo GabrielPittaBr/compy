@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
 import 'package:compy_admin/features/dashboard/data/admin_dashboard_repository.dart';
 import 'package:compy_admin/features/dashboard/presentation/admin_dashboard_page.dart';
 import 'package:compy_admin/features/places/data/admin_places_repository.dart';
@@ -135,8 +136,8 @@ void main() {
         await _flush();
         final firstCursor = _Cursor();
         repository.streams[0].add(
-          AdminPlacesPageSnapshot(
-            places: List<AdminPlaceSummary>.generate(
+          AdminListPage<AdminPlaceSummary>(
+            items: List<AdminPlaceSummary>.generate(
               20,
               (index) => _place('$index'),
             ),
@@ -145,7 +146,7 @@ void main() {
           ),
         );
         await _flush();
-        expect(controller.state.places, hasLength(20));
+        expect(controller.state.items, hasLength(20));
         expect(controller.state.hasMore, isTrue);
         expect(controller.state.isFromCache, isTrue);
 
@@ -167,11 +168,11 @@ void main() {
             cityLower: 'taquara',
           ),
         );
-        expect(controller.state.places, isEmpty);
+        expect(controller.state.items, isEmpty);
 
         repository.streams.last.add(
-          AdminPlacesPageSnapshot(
-            places: List<AdminPlaceSummary>.generate(
+          AdminListPage<AdminPlaceSummary>(
+            items: List<AdminPlaceSummary>.generate(
               20,
               (index) => _place('filtered-$index'),
             ),
@@ -184,8 +185,8 @@ void main() {
         await _flush();
         expect(repository.calls.last.cursor, same(firstCursor));
         repository.streams.last.add(
-          const AdminPlacesPageSnapshot(
-            places: <AdminPlaceSummary>[
+          const AdminListPage<AdminPlaceSummary>(
+            items: <AdminPlaceSummary>[
               AdminPlaceSummary(
                 id: 'next',
                 name: 'Outro local',
@@ -201,7 +202,7 @@ void main() {
           ),
         );
         await _flush();
-        expect(controller.state.places, hasLength(21));
+        expect(controller.state.items, hasLength(21));
         expect(controller.state.hasMore, isFalse);
         controller.dispose();
       },
@@ -214,16 +215,16 @@ void main() {
         final controller = AdminPlacesController(repository)..start();
         await _flush();
         repository.streams.first.add(
-          AdminPlacesPageSnapshot(
-            places: <AdminPlaceSummary>[_place('live')],
+          AdminListPage<AdminPlaceSummary>(
+            items: <AdminPlaceSummary>[_place('live')],
             cursor: null,
             isFromCache: false,
           ),
         );
         await _flush();
         repository.streams.first.add(
-          const AdminPlacesPageSnapshot(
-            places: <AdminPlaceSummary>[
+          const AdminListPage<AdminPlaceSummary>(
+            items: <AdminPlaceSummary>[
               AdminPlaceSummary(
                 id: 'live',
                 name: 'Local atualizado',
@@ -239,7 +240,7 @@ void main() {
           ),
         );
         await _flush();
-        expect(controller.state.places.single.name, 'Local atualizado');
+        expect(controller.state.items.single.name, 'Local atualizado');
         expect(repository.calls, hasLength(1));
         controller.dispose();
       },
@@ -251,8 +252,8 @@ void main() {
       await _flush();
       final cursor = _Cursor();
       repository.streams.first.add(
-        AdminPlacesPageSnapshot(
-          places: List<AdminPlaceSummary>.generate(
+        AdminListPage<AdminPlaceSummary>(
+          items: List<AdminPlaceSummary>.generate(
             20,
             (index) => _place('$index'),
           ),
@@ -264,8 +265,8 @@ void main() {
       controller.loadNextPage();
       await _flush();
       repository.streams.last.add(
-        const AdminPlacesPageSnapshot(
-          places: <AdminPlaceSummary>[
+        const AdminListPage<AdminPlaceSummary>(
+          items: <AdminPlaceSummary>[
             AdminPlaceSummary(
               id: 'new-first-page-item',
               name: 'Novo',
@@ -282,15 +283,15 @@ void main() {
       );
       await _flush();
       repository.streams.first.add(
-        const AdminPlacesPageSnapshot(
-          places: <AdminPlaceSummary>[],
+        const AdminListPage<AdminPlaceSummary>(
+          items: <AdminPlaceSummary>[],
           cursor: null,
           isFromCache: false,
         ),
       );
       await _flush();
       expect(repository.calls, hasLength(3));
-      expect(controller.state.places, isEmpty);
+      expect(controller.state.items, isEmpty);
       controller.dispose();
     });
 
@@ -304,8 +305,8 @@ void main() {
         ),
       );
       repository.streams.first.add(
-        AdminPlacesPageSnapshot(
-          places: <AdminPlaceSummary>[_place('cached')],
+        AdminListPage<AdminPlaceSummary>(
+          items: <AdminPlaceSummary>[_place('cached')],
           cursor: null,
           isFromCache: true,
         ),
@@ -330,8 +331,8 @@ void main() {
         findsOneWidget,
       );
       repository.streams.first.add(
-        const AdminPlacesPageSnapshot(
-          places: <AdminPlaceSummary>[],
+        const AdminListPage<AdminPlaceSummary>(
+          items: <AdminPlaceSummary>[],
           cursor: null,
           isFromCache: true,
         ),
@@ -389,7 +390,7 @@ AdminPlaceSummary _place(String id) => AdminPlaceSummary(
   status: 'active',
 );
 
-class _Cursor implements AdminPlaceCursor {}
+class _Cursor implements AdminPageCursor {}
 
 class _FakeDashboardRepository implements AdminDashboardRepository {
   _FakeDashboardRepository(this.metrics) : _errorFirst = false;
@@ -410,16 +411,16 @@ class _FakeDashboardRepository implements AdminDashboardRepository {
 
 class _FakePlacesRepository implements AdminPlacesRepository {
   final List<_WatchCall> calls = <_WatchCall>[];
-  final List<StreamController<AdminPlacesPageSnapshot>> streams =
-      <StreamController<AdminPlacesPageSnapshot>>[];
+  final List<StreamController<AdminListPage<AdminPlaceSummary>>> streams =
+      <StreamController<AdminListPage<AdminPlaceSummary>>>[];
 
   @override
-  Stream<AdminPlacesPageSnapshot> watchPage(
+  Stream<AdminListPage<AdminPlaceSummary>> watchPage(
     AdminPlacesFilters filters, {
-    AdminPlaceCursor? after,
+    AdminPageCursor? after,
   }) {
     calls.add(_WatchCall(filters, after));
-    final stream = StreamController<AdminPlacesPageSnapshot>.broadcast();
+    final stream = StreamController<AdminListPage<AdminPlaceSummary>>.broadcast();
     streams.add(stream);
     return stream.stream;
   }
@@ -432,5 +433,5 @@ class _WatchCall {
   const _WatchCall(this.filters, this.cursor);
 
   final AdminPlacesFilters filters;
-  final AdminPlaceCursor? cursor;
+  final AdminPageCursor? cursor;
 }

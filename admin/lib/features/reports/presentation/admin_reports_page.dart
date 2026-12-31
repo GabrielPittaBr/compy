@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/text/admin_dates.dart';
 import '../../../core/theme/admin_colors.dart';
 import '../data/admin_reports_repository.dart';
 
@@ -119,11 +120,7 @@ class _ReportCard extends StatelessWidget {
   final VoidCallback onResolve;
   final VoidCallback onDismiss;
 
-  String _date(DateTime? date) {
-    if (date == null) return '—';
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(date.day)}/${two(date.month)}/${date.year} ${two(date.hour)}:${two(date.minute)}';
-  }
+  String _date(DateTime? date) => adminDateTimeLabel(date, missing: '—');
 
   @override
   Widget build(BuildContext context) {

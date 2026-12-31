@@ -10,6 +10,8 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/constants/admin_sports.dart';
 import '../../../core/shell/admin_shell.dart';
 import '../../../core/theme/admin_colors.dart';
+import '../../../core/widgets/admin_dialogs.dart';
+import '../../../core/widgets/admin_feedback.dart';
 import '../../../core/widgets/admin_status_pill.dart';
 import '../data/admin_place_model.dart';
 import '../data/admin_places_repository.dart';
@@ -181,13 +183,13 @@ class _AdminPlaceEditorState extends State<_AdminPlaceEditor> {
     _latestRemotePlace = latest;
     if (_baselineUpdatedAt == null || !_dirty) {
       if (_baselineUpdatedAt == null ||
-          !_sameTimestamp(_baselineUpdatedAt!, latest.updatedAt)) {
+          _baselineUpdatedAt! != latest.updatedAt) {
         _populate(latest.toDraft());
         _baselineUpdatedAt = latest.updatedAt;
         _dirty = false;
         _operationError = null;
       }
-    } else if (!_sameTimestamp(_baselineUpdatedAt!, latest.updatedAt)) {
+    } else if (_baselineUpdatedAt! != latest.updatedAt) {
       // Keep the values currently being edited. The transaction still uses the
       // original version and will reject a stale submit.
       _operationError = 'Este local mudou desde que você abriu o formulário. Seus dados digitados foram preservados; recarregue para revisar a versão mais recente.';
@@ -413,28 +415,17 @@ class _AdminPlaceEditorState extends State<_AdminPlaceEditor> {
   Future<void> _changeStatus(String status) async {
     final place = widget.place!;
     final isDeactivating = status == 'inactive';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isDeactivating ? 'Desativar local?' : 'Ativar local?'),
-        content: Text(
-          isDeactivating
-              ? '“${place.name}” deixará de aparecer no mapa, nas pesquisas comuns e na criação de novos eventos. Referências históricas continuarão funcionando.'
-              : '“${place.name}” voltará a aparecer no mapa, nas pesquisas e poderá ser escolhido em novos eventos.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(isDeactivating ? 'Desativar' : 'Ativar'),
-          ),
-        ],
+    final confirmed = await confirmAdminAction(
+      context,
+      title: isDeactivating ? 'Desativar local?' : 'Ativar local?',
+      content: Text(
+        isDeactivating
+            ? '“${place.name}” deixará de aparecer no mapa, nas pesquisas comuns e na criação de novos eventos. Referências históricas continuarão funcionando.'
+            : '“${place.name}” voltará a aparecer no mapa, nas pesquisas e poderá ser escolhido em novos eventos.',
       ),
+      confirmLabel: isDeactivating ? 'Desativar' : 'Ativar',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _submitting = true;
       _operationError = null;
@@ -464,26 +455,16 @@ class _AdminPlaceEditorState extends State<_AdminPlaceEditor> {
   }
 
   Future<void> _requestLeave() async {
-    final shouldLeave = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Descartar alterações?'),
-        content: const Text(
-          'Há alterações não salvas. Se sair agora, elas serão descartadas.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Continuar editando'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Sair sem salvar'),
-          ),
-        ],
+    final shouldLeave = await confirmAdminAction(
+      context,
+      title: 'Descartar alterações?',
+      content: const Text(
+        'Há alterações não salvas. Se sair agora, elas serão descartadas.',
       ),
+      cancelLabel: 'Continuar editando',
+      confirmLabel: 'Sair sem salvar',
     );
-    if (shouldLeave == true && mounted) context.go('/places');
+    if (shouldLeave && mounted) context.go('/places');
   }
 
   Future<void> _onPopInvoked(bool didPop) async {
@@ -497,7 +478,7 @@ class _AdminPlaceEditorState extends State<_AdminPlaceEditor> {
     final remoteChanged =
         _latestRemotePlace != null &&
         _baselineUpdatedAt != null &&
-        !_sameTimestamp(_baselineUpdatedAt!, _latestRemotePlace!.updatedAt);
+        _baselineUpdatedAt! != _latestRemotePlace!.updatedAt;
     return PopScope<Object?>(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) => _onPopInvoked(didPop),
@@ -1341,7 +1322,9 @@ class _ValidationSummary extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     label: 'Resumo de erros do formulário',
-    child: _Notice(
+    child: Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: AdminNotice(
       color: AdminColors.errorContainer,
       foreground: AdminColors.onErrorContainer,
       icon: Icons.error_outline,
@@ -1357,6 +1340,7 @@ class _ValidationSummary extends StatelessWidget {
         ],
       ),
     ),
+  ),
   );
 }
 
@@ -1389,7 +1373,9 @@ class _FormMessage extends StatelessWidget {
   final bool isWarning;
 
   @override
-  Widget build(BuildContext context) => _Notice(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: AdminNotice(
     color: isWarning
         ? AdminColors.warningContainer
         : AdminColors.errorContainer,
@@ -1401,6 +1387,7 @@ class _FormMessage extends StatelessWidget {
         ? TextButton(onPressed: onAction, child: Text(actionLabel!))
         : null,
     child: Text(message),
+  ),
   );
 }
 
@@ -1408,56 +1395,16 @@ class _CachedPlaceBanner extends StatelessWidget {
   const _CachedPlaceBanner();
 
   @override
-  Widget build(BuildContext context) => const _Notice(
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(bottom: 16),
+    child: AdminNotice(
     color: AdminColors.warningContainer,
     foreground: AdminColors.onWarningContainer,
     icon: Icons.cloud_off_outlined,
     child: Text(
       'Dados carregados do cache. Conecte-se para salvar alterações.',
     ),
-  );
-}
-
-/// Aviso em faixa colorida, acima do conteúdo a que se refere.
-class _Notice extends StatelessWidget {
-  const _Notice({
-    required this.color,
-    required this.foreground,
-    required this.icon,
-    required this.child,
-    this.trailing,
-  });
-
-  final Color color;
-  final Color foreground;
-  final IconData icon;
-  final Widget child;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Material(
-      color: color,
-      borderRadius: const BorderRadius.all(Radius.circular(10)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(icon, color: foreground),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: foreground),
-                child: child,
-              ),
-            ),
-            ?trailing,
-          ],
-        ),
-      ),
-    ),
+  ),
   );
 }
 
@@ -1552,27 +1499,11 @@ class _PlaceLoadFailure extends StatelessWidget {
   Widget build(BuildContext context) => Center(
     child: Padding(
       padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 8),
-          Text(message),
-          if (onRetry != null) ...<Widget>[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Tentar novamente'),
-            ),
-          ],
-        ],
-      ),
+      child: onRetry == null
+          ? AdminMessageCard(icon: Icons.cloud_off_outlined, message: message)
+          : AdminLoadError(message: message, onRetry: onRetry!),
     ),
   );
 }
 
 String _formatCoordinate(double value) => value.toStringAsFixed(6);
-
-bool _sameTimestamp(Timestamp left, Timestamp right) =>
-    left.seconds == right.seconds && left.nanoseconds == right.nanoseconds;

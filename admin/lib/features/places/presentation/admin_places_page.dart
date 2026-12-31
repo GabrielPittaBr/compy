@@ -1,11 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/admin_sports.dart';
+import '../../../core/lists/admin_paged_list_body.dart';
 import '../../../core/shell/admin_shell.dart';
-import '../../../core/theme/admin_colors.dart';
+import '../../../core/widgets/admin_details.dart';
+import '../../../core/widgets/admin_feedback.dart';
+import '../../../core/widgets/admin_filters.dart';
 import '../../../core/widgets/admin_status_pill.dart';
 import '../data/admin_places_repository.dart';
 import 'admin_places_controller.dart';
@@ -40,7 +41,6 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
   AdminPlacesMapController? _mapController;
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _cityController = TextEditingController();
-  Timer? _searchDebounce;
   _PlacesView _view = _PlacesView.list;
   bool _showNamesOnMap = false;
 
@@ -56,7 +56,6 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
 
   @override
   void dispose() {
-    _searchDebounce?.cancel();
     _searchController.dispose();
     _cityController.dispose();
     _controller
@@ -78,7 +77,7 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
     if (view == _PlacesView.map) {
       (_mapController ??= AdminPlacesMapController(
         _repository,
-      )..addListener(_onChanged)).watch(_controller.state.filters);
+      )..addListener(_onChanged)).watch(_controller.filters);
     }
   }
 
@@ -87,7 +86,6 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = _controller.state;
     return ListView(
       padding: adminPagePadding(context),
       children: <Widget>[
@@ -133,67 +131,40 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
           ],
         ),
         const SizedBox(height: 24),
-        _buildFilters(state.filters),
+        _buildFilters(_controller.filters),
         if (_view == _PlacesView.map)
           ..._buildMap(_mapController!)
         else
-          ..._buildList(state),
+          _buildList(),
       ],
     );
   }
 
-  List<Widget> _buildList(AdminPlacesListState state) {
-    // Lista vazia vinda do cache significa falta de conexão sem nada salvo,
-    // não ausência de locais cadastrados.
-    final offlineWithoutCache =
-        state.isFromCache && state.places.isEmpty && !state.isLoading;
-    return <Widget>[
-      if (state.isFromCache && !offlineWithoutCache) ...<Widget>[
-        const SizedBox(height: 12),
-        const _OfflineBanner(),
-      ],
-      const SizedBox(height: 16),
-      if (state.isLoading && state.places.isEmpty)
-        const _PlacesSkeleton()
-      else if (state.error != null && state.places.isEmpty)
-        _PlacesError(onRetry: _controller.retry)
-      else if (offlineWithoutCache)
-        _PlacesError(
-          onRetry: _controller.retry,
-          message: 'Sem conexão e nenhum local salvo neste navegador.',
-        )
-      else if (state.places.isEmpty)
-        _PlacesEmpty(filters: state.filters)
-      else ...<Widget>[
-        if (state.error != null) _InlineError(onRetry: _controller.retry),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: <Widget>[
-              for (final (index, place) in state.places.indexed) ...<Widget>[
-                if (index > 0) const Divider(),
-                _PlaceTile(place: place, onTap: () => _openPlace(place.id)),
-              ],
-            ],
-          ),
-        ),
-        if (state.isLoadingMore)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-        if (state.hasMore && !state.isLoadingMore)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Center(
-              child: OutlinedButton(
-                onPressed: _controller.loadNextPage,
-                child: const Text('Carregar mais locais'),
-              ),
-            ),
-          ),
-      ],
-    ];
+  Widget _buildList() {
+    final unfiltered = _controller.filters == const AdminPlacesFilters();
+    return AdminPagedListBody<AdminPlaceSummary>(
+      state: _controller.state,
+      singular: 'local',
+      plural: 'locais',
+      loadingLabel: 'Carregando Locais Esportivos',
+      onRetry: _controller.retry,
+      onLoadMore: _controller.loadNextPage,
+      itemBuilder: (place) =>
+          _PlaceTile(place: place, onTap: () => _openPlace(place.id)),
+      empty: AdminMessageCard(
+        icon: Icons.search_off,
+        message: unfiltered
+            ? 'Nenhum Local Esportivo cadastrado.'
+            : 'Nenhum local corresponde aos filtros.',
+        action: unfiltered
+            ? FilledButton.icon(
+                onPressed: () => context.go('/places/new'),
+                icon: const Icon(Icons.add_location_alt_outlined),
+                label: const Text('Cadastrar primeiro local'),
+              )
+            : null,
+      ),
+    );
   }
 
   List<Widget> _buildMap(AdminPlacesMapController mapController) {
@@ -203,23 +174,23 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
     return <Widget>[
       if (state.isFromCache && !offlineWithoutCache) ...<Widget>[
         const SizedBox(height: 12),
-        const _OfflineBanner(),
+        const AdminOfflineBanner(),
       ],
       const SizedBox(height: 16),
       if (state.isLoading && state.places.isEmpty)
         const _MapSkeleton()
       else if (state.error != null && state.places.isEmpty)
-        _PlacesError(
+        AdminLoadError(
           onRetry: mapController.retry,
           message: 'Não foi possível carregar o mapa dos locais.',
         )
       else if (offlineWithoutCache)
-        _PlacesError(
+        AdminLoadError(
           onRetry: mapController.retry,
           message: 'Sem conexão e nenhum local salvo neste navegador.',
         )
       else ...<Widget>[
-        if (state.error != null) _InlineError(onRetry: mapController.retry),
+        if (state.error != null) AdminInlineError(onRetry: mapController.retry),
         AdminPlacesMap(
           places: state.places,
           showNames: _showNamesOnMap,
@@ -232,125 +203,67 @@ class _AdminPlacesPageState extends State<AdminPlacesPage> {
     ];
   }
 
-  Widget _buildFilters(AdminPlacesFilters filters) => Wrap(
-    spacing: 12,
-    runSpacing: 12,
-    crossAxisAlignment: WrapCrossAlignment.center,
+  Widget _buildFilters(AdminPlacesFilters filters) => AdminFilterBar(
+    onClear: () {
+      _searchController.clear();
+      _cityController.clear();
+      _updateFilters(const AdminPlacesFilters());
+    },
     children: <Widget>[
-      Semantics(
-        container: true,
-        explicitChildNodes: true,
+      AdminSearchField(
+        controller: _searchController,
         label: 'Buscar por nome',
-        textField: true,
-        child: SizedBox(
-          width: 260,
-          child: TextField(
-            controller: _searchController,
-            decoration: const InputDecoration(
-              labelText: 'Buscar por nome',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (value) {
-              _searchDebounce?.cancel();
-              _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-                if (!mounted) return;
-                _updateFilters(
-                  _controller.state.filters.copyWith(
-                    namePrefix: normalizeAdminSearch(value),
-                  ),
-                );
-              });
-            },
-          ),
+        onSearch: (value) => _updateFilters(
+          _controller.filters.copyWith(namePrefix: normalizeAdminSearch(value)),
         ),
       ),
-      Semantics(
-        container: true,
-        explicitChildNodes: true,
+      AdminFilterField(
         label: 'Filtro: Status',
-        child: SizedBox(
-          width: 190,
-          child: DropdownButtonFormField<AdminPlaceStatusFilter>(
-            key: ValueKey<AdminPlaceStatusFilter>(filters.status),
-            initialValue: filters.status,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Status'),
-            items: const <DropdownMenuItem<AdminPlaceStatusFilter>>[
-              DropdownMenuItem(
-                value: AdminPlaceStatusFilter.all,
-                child: Text('Todos'),
-              ),
-              DropdownMenuItem(
-                value: AdminPlaceStatusFilter.active,
-                child: Text('Ativos'),
-              ),
-              DropdownMenuItem(
-                value: AdminPlaceStatusFilter.inactive,
-                child: Text('Inativos'),
-              ),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                _updateFilters(filters.copyWith(status: value));
-              }
-            },
-          ),
-        ),
-      ),
-      Semantics(
-        container: true,
-        explicitChildNodes: true,
-        label: 'Filtro: Modalidade',
-        child: SizedBox(
-          width: 210,
-          child: DropdownButtonFormField<String>(
-            key: ValueKey<String>(filters.sport ?? ''),
-            initialValue: filters.sport ?? '',
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Modalidade'),
-            items: <DropdownMenuItem<String>>[
-              const DropdownMenuItem(value: '', child: Text('Todas')),
-              for (final MapEntry(key: value, value: label)
-                  in adminSportLabels.entries)
-                DropdownMenuItem(value: value, child: Text(label)),
-            ],
-            onChanged: (value) => _updateFilters(
-              filters.copyWith(
-                sport: value,
-                clearSport: value == null || value.isEmpty,
-              ),
+        width: 190,
+        child: DropdownButtonFormField<AdminPlaceStatusFilter>(
+          key: ValueKey<AdminPlaceStatusFilter>(filters.status),
+          initialValue: filters.status,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Status'),
+          items: const <DropdownMenuItem<AdminPlaceStatusFilter>>[
+            DropdownMenuItem(
+              value: AdminPlaceStatusFilter.all,
+              child: Text('Todos'),
             ),
-          ),
+            DropdownMenuItem(
+              value: AdminPlaceStatusFilter.active,
+              child: Text('Ativos'),
+            ),
+            DropdownMenuItem(
+              value: AdminPlaceStatusFilter.inactive,
+              child: Text('Inativos'),
+            ),
+          ],
+          onChanged: (value) {
+            if (value != null) _updateFilters(filters.copyWith(status: value));
+          },
         ),
       ),
-      Semantics(
-        container: true,
-        explicitChildNodes: true,
+      AdminSportFilter(
+        sport: filters.sport,
+        onChanged: (sport) => _updateFilters(
+          filters.copyWith(sport: sport, clearSport: sport == null),
+        ),
+      ),
+      AdminFilterField(
         label: 'Filtro: Cidade exata',
-        textField: true,
-        child: SizedBox(
-          width: 210,
-          child: TextField(
-            controller: _cityController,
-            decoration: const InputDecoration(
-              labelText: 'Cidade exata',
-              prefixIcon: Icon(Icons.location_city_outlined),
-            ),
-            onSubmitted: (value) => _updateFilters(
-              filters.copyWith(cityLower: normalizeAdminSearch(value)),
-            ),
+        isTextField: true,
+        width: 210,
+        child: TextField(
+          controller: _cityController,
+          decoration: const InputDecoration(
+            labelText: 'Cidade exata',
+            prefixIcon: Icon(Icons.location_city_outlined),
+          ),
+          onSubmitted: (value) => _updateFilters(
+            filters.copyWith(cityLower: normalizeAdminSearch(value)),
           ),
         ),
-      ),
-      TextButton.icon(
-        onPressed: () {
-          _searchDebounce?.cancel();
-          _searchController.clear();
-          _cityController.clear();
-          _updateFilters(const AdminPlacesFilters());
-        },
-        icon: const Icon(Icons.clear),
-        label: const Text('Limpar filtros'),
       ),
     ],
   );
@@ -371,111 +284,30 @@ class _PlaceTile extends StatelessWidget {
       tone: active ? AdminStatusTone.positive : AdminStatusTone.neutral,
     );
     // Em telas estreitas o estado vai junto das modalidades, sob o nome.
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    return InkWell(
+    final compact = AdminListTile.isCompact(context);
+    return AdminListTile(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(place.name, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${place.city}, ${place.state}',
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                  if (place.sports.isNotEmpty || compact) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        if (compact) pill,
-                        ...place.sports.map(
-                          (sport) => _SportTag(adminSportLabel(sport)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (!compact) ...<Widget>[const SizedBox(width: 16), pill],
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ],
+      pill: compact ? null : pill,
+      children: <Widget>[
+        Text(place.name, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 2),
+        Text(
+          '${place.city}, ${place.state}',
+          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
-      ),
-    );
-  }
-}
-
-class _SportTag extends StatelessWidget {
-  const _SportTag(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-      ),
-    ),
-  );
-}
-
-class _PlacesSkeleton extends StatelessWidget {
-  const _PlacesSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final block = Theme.of(context).colorScheme.surfaceContainerHighest;
-    Widget bar(double width, double height) => Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: block,
-        borderRadius: BorderRadius.circular(4),
-      ),
-    );
-    return Semantics(
-      label: 'Carregando Locais Esportivos',
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const LinearProgressIndicator(),
-            for (var row = 0; row < 3; row++)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    bar(220, 14),
-                    const SizedBox(height: 10),
-                    bar(120, 12),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+        if (place.sports.isNotEmpty || compact) ...<Widget>[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (compact) pill,
+              for (final sport in place.sports) AdminTag(adminSportLabel(sport)),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -501,130 +333,6 @@ class _MapSkeleton extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    ),
-  );
-}
-
-/// Mensagem de estado vazio ou de falha, com a ação que resolve.
-class _PlacesMessage extends StatelessWidget {
-  const _PlacesMessage({
-    required this.icon,
-    required this.message,
-    this.action,
-  });
-
-  final IconData icon;
-  final String message;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-        child: Column(
-          children: <Widget>[
-            Icon(icon, size: 36, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
-            ),
-            if (action != null) ...<Widget>[
-              const SizedBox(height: 16),
-              action!,
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PlacesEmpty extends StatelessWidget {
-  const _PlacesEmpty({required this.filters});
-
-  final AdminPlacesFilters filters;
-
-  @override
-  Widget build(BuildContext context) {
-    final unfiltered = filters == const AdminPlacesFilters();
-    return _PlacesMessage(
-      icon: Icons.search_off,
-      message: unfiltered
-          ? 'Nenhum Local Esportivo cadastrado.'
-          : 'Nenhum local corresponde aos filtros.',
-      action: unfiltered
-          ? FilledButton.icon(
-              onPressed: () => context.go('/places/new'),
-              icon: const Icon(Icons.add_location_alt_outlined),
-              label: const Text('Cadastrar primeiro local'),
-            )
-          : null,
-    );
-  }
-}
-
-class _PlacesError extends StatelessWidget {
-  const _PlacesError({
-    required this.onRetry,
-    this.message = 'Não foi possível carregar os locais.',
-  });
-
-  final VoidCallback onRetry;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => _PlacesMessage(
-    icon: Icons.cloud_off_outlined,
-    message: message,
-    action: OutlinedButton.icon(
-      onPressed: onRetry,
-      icon: const Icon(Icons.refresh),
-      label: const Text('Tentar novamente'),
-    ),
-  );
-}
-
-class _InlineError extends StatelessWidget {
-  const _InlineError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton.icon(
-      onPressed: onRetry,
-      icon: const Icon(Icons.refresh),
-      label: const Text('Erro ao atualizar. Tentar novamente'),
-    ),
-  );
-}
-
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner();
-
-  @override
-  Widget build(BuildContext context) => const Material(
-    color: AdminColors.warningContainer,
-    borderRadius: BorderRadius.all(Radius.circular(10)),
-    child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.cloud_off_outlined, color: AdminColors.onWarningContainer),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Exibindo dados em cache; conecte-se para ver atualizações.',
-              style: TextStyle(color: AdminColors.onWarningContainer),
-            ),
-          ),
-        ],
       ),
     ),
   );
