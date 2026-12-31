@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/shell/admin_page_visits.dart';
 import '../../../core/shell/admin_shell.dart';
 import '../data/admin_dashboard_repository.dart';
 
@@ -13,10 +14,16 @@ class AdminDashboardPage extends StatefulWidget {
   State<AdminDashboardPage> createState() => _AdminDashboardPageState();
 }
 
-class _AdminDashboardPageState extends State<AdminDashboardPage> {
+class _AdminDashboardPageState extends State<AdminDashboardPage>
+    with AdminPageVisits {
   late final AdminDashboardRepository _repository =
       widget.repository ?? FirebaseAdminDashboardRepository();
-  late Future<AdminDashboardMetrics> _metrics = _repository.loadMetrics();
+  Future<AdminDashboardMetrics>? _metrics;
+
+  /// Na volta, os números anteriores ficam até os novos chegarem.
+  @override
+  void onVisit({required bool returning}) =>
+      _metrics = _repository.loadMetrics();
 
   void _retry() {
     setState(() {

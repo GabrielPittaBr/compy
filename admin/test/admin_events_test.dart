@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:compy_admin/core/lists/admin_paged_list.dart';
+import 'package:compy_admin/core/operations/admin_callables.dart';
 import 'package:compy_admin/features/events/data/admin_events_repository.dart';
 import 'package:compy_admin/features/events/presentation/admin_events_controller.dart';
 import 'package:compy_admin/features/events/presentation/admin_events_pages.dart';
@@ -155,9 +157,9 @@ void main() {
       });
       expect(result.completedAt, DateTime.utc(2026, 10, 23, 12));
       expect(
-        () => AdminEventDeletionResult.fromCallable(<String, Object?>{
+        () => AdminDeletionResult.fromCallable(<String, Object?>{
           'eventId': 'evt-1',
-        }),
+        }, idField: 'eventId'),
         throwsFormatException,
       );
     });
@@ -167,22 +169,22 @@ void main() {
     test('pagina pelo cursor e recomeça ao trocar os filtros', () async {
       final cursor = _Cursor();
       final repo = _FakeEventsRepository()
-        ..pages.addAll(<AdminEventsPageSnapshot>[
-          AdminEventsPageSnapshot(
-            events: <AdminEventRecord>[_event('a'), _event('b')],
+        ..pages.addAll(<AdminListPage<AdminEventRecord>>[
+          AdminListPage<AdminEventRecord>(
+            items: <AdminEventRecord>[_event('a'), _event('b')],
             cursor: cursor,
             isFromCache: false,
           ),
-          AdminEventsPageSnapshot(
-            events: <AdminEventRecord>[_event('b'), _event('c')],
+          AdminListPage<AdminEventRecord>(
+            items: <AdminEventRecord>[_event('b'), _event('c')],
             cursor: null,
             isFromCache: true,
           ),
         ]);
-      final controller = AdminEventsController(repo)..start();
+      final controller = AdminEventsController(repo)..reload();
       await pumpEventQueue();
 
-      expect(controller.state.events.map((event) => event.id), <String>[
+      expect(controller.state.items.map((event) => event.id), <String>[
         'a',
         'b',
       ]);
@@ -190,7 +192,7 @@ void main() {
 
       await controller.loadNextPage();
       expect(repo.searchCalls.last.after, same(cursor));
-      expect(controller.state.events.map((event) => event.id), <String>[
+      expect(controller.state.items.map((event) => event.id), <String>[
         'a',
         'b',
         'c',
@@ -202,7 +204,7 @@ void main() {
       await pumpEventQueue();
       expect(repo.searchCalls.last.filters.sport, 'futebol');
       expect(repo.searchCalls.last.after, isNull);
-      expect(controller.state.events, isEmpty);
+      expect(controller.state.items, isEmpty);
       controller.dispose();
     });
   });
@@ -213,8 +215,8 @@ void main() {
     ) async {
       final repo = _FakeEventsRepository()
         ..pages.add(
-          AdminEventsPageSnapshot(
-            events: <AdminEventRecord>[
+          AdminListPage<AdminEventRecord>(
+            items: <AdminEventRecord>[
               _event(
                 'agendado',
                 title: 'Vôlei de sábado',
@@ -259,8 +261,8 @@ void main() {
     ) async {
       final repo = _FakeEventsRepository()
         ..pages.add(
-          AdminEventsPageSnapshot(
-            events: <AdminEventRecord>[_event('a')],
+          AdminListPage<AdminEventRecord>(
+            items: <AdminEventRecord>[_event('a')],
             cursor: null,
             isFromCache: false,
           ),
@@ -390,8 +392,8 @@ void main() {
               details: <String, Object?>{'operationStatus': 'pending'},
             );
           }
-          return AdminEventDeletionResult(
-            eventId: eventId,
+          return AdminDeletionResult(
+            id: eventId,
             completedAt: DateTime.utc(2026, 10, 23),
           );
         };
@@ -434,7 +436,7 @@ void main() {
     });
 
     testWidgets('servidor em andamento trava o botão e avisa', (tester) async {
-      final completer = Completer<AdminEventDeletionResult>();
+      final completer = Completer<AdminDeletionResult>();
       final repo = _FakeEventsRepository()
         ..detail = _event('evt-1')
         ..deletionHandler = (_) => completer.future;
@@ -464,8 +466,8 @@ void main() {
       );
 
       completer.complete(
-        AdminEventDeletionResult(
-          eventId: 'evt-1',
+        AdminDeletionResult(
+          id: 'evt-1',
           completedAt: DateTime.utc(2026, 10, 23),
         ),
       );
@@ -569,12 +571,12 @@ Future<void> _confirmDeletion(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-class _Cursor implements AdminEventCursor {}
+class _Cursor implements AdminPageCursor {}
 
 class _SearchCall {
   const _SearchCall(this.filters, this.after);
   final AdminEventsFilters filters;
-  final AdminEventCursor? after;
+  final AdminPageCursor? after;
 }
 
 class _DeletionCall {
@@ -585,17 +587,17 @@ class _DeletionCall {
 }
 
 class _FakeEventsRepository implements AdminEventsRepository {
-  final List<AdminEventsPageSnapshot> pages = <AdminEventsPageSnapshot>[];
+  final List<AdminListPage<AdminEventRecord>> pages = <AdminListPage<AdminEventRecord>>[];
   final List<_SearchCall> searchCalls = <_SearchCall>[];
   final List<_DeletionCall> deletionCalls = <_DeletionCall>[];
   AdminEventRecord? detail;
   bool failNext = false;
-  Future<AdminEventDeletionResult> Function(String eventId)? deletionHandler;
+  Future<AdminDeletionResult> Function(String eventId)? deletionHandler;
 
   @override
-  Future<AdminEventsPageSnapshot> searchEvents(
+  Future<AdminListPage<AdminEventRecord>> searchEvents(
     AdminEventsFilters filters, {
-    AdminEventCursor? after,
+    AdminPageCursor? after,
   }) async {
     searchCalls.add(_SearchCall(filters, after));
     if (failNext) {
@@ -603,8 +605,8 @@ class _FakeEventsRepository implements AdminEventsRepository {
       throw StateError('temporário');
     }
     if (pages.isEmpty) {
-      return const AdminEventsPageSnapshot(
-        events: <AdminEventRecord>[],
+      return const AdminListPage<AdminEventRecord>(
+        items: <AdminEventRecord>[],
         cursor: null,
         isFromCache: false,
       );
@@ -622,7 +624,7 @@ class _FakeEventsRepository implements AdminEventsRepository {
   }) async => const <AdminEventRecord>[];
 
   @override
-  Future<AdminEventDeletionResult> deleteEvent({
+  Future<AdminDeletionResult> deleteEvent({
     required String eventId,
     required String reason,
     required String operationId,
@@ -630,9 +632,9 @@ class _FakeEventsRepository implements AdminEventsRepository {
     deletionCalls.add(_DeletionCall(eventId, reason, operationId));
     final handler = deletionHandler;
     if (handler != null) return handler(eventId);
-    return Future<AdminEventDeletionResult>.value(
-      AdminEventDeletionResult(
-        eventId: eventId,
+    return Future<AdminDeletionResult>.value(
+      AdminDeletionResult(
+        id: eventId,
         completedAt: DateTime.utc(2026, 10, 23),
       ),
     );
