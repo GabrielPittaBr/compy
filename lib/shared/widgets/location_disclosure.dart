@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/providers/location_providers.dart';
 import '../../core/theme/app_colors.dart';
+import 'confirm_dialog.dart';
 
 /// Aviso em destaque antes do pedido de localização (Play, política de Dados
 /// do Usuário; LGPD art. 9º). O diálogo do Android só abre depois de um "Ativar
@@ -30,25 +31,16 @@ Future<void> requestLocationWithDisclosure(BuildContext context, WidgetRef ref) 
   }
   if (current == LocationAccess.granted || !context.mounted) return;
 
-  final bool? allow = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      icon: const Icon(Icons.location_on_outlined, color: AppColors.primary),
-      title: const Text(AppStrings.locationDisclosureTitle),
-      content: const Text(AppStrings.locationDisclosureBody),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text(AppStrings.locationDisclosureNotNow),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text(AppStrings.locationDisclosureAllow),
-        ),
-      ],
-    ),
+  final bool allow = await confirmAction(
+    context,
+    icon: const Icon(Icons.location_on_outlined, color: AppColors.primary),
+    title: AppStrings.locationDisclosureTitle,
+    body: AppStrings.locationDisclosureBody,
+    cancel: AppStrings.locationDisclosureNotNow,
+    confirm: AppStrings.locationDisclosureAllow,
+    tone: ConfirmTone.primary,
   );
-  if (allow != true) return;
+  if (!allow) return;
 
   try {
     await Geolocator.requestPermission();

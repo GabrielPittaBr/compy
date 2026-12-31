@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/entities/app_notification.dart';
 import '../providers/notifications_providers.dart';
@@ -44,11 +45,14 @@ class _AutoEndNoticeState extends ConsumerState<AutoEndNotice> {
 
   void _onNotifications(AsyncValue<List<AppNotification>> next) {
     final notifications = next.valueOrNull;
-    if (_checked || notifications == null) return;
+    final uid = ref.read(currentUserIdProvider);
+    // No login a lista ainda é a vazia, de antes do uid: marcar como
+    // conferida com ela faria o aviso se perder.
+    if (_checked || next.isLoading || notifications == null || uid == null) {
+      return;
+    }
     _checked = true;
 
-    final uid = ref.read(currentUserSummaryProvider).valueOrNull?.id;
-    if (uid == null) return;
     AppNotification? pending;
     for (final n in notifications) {
       if (n.type == AppNotificationType.eventEnded &&
@@ -63,7 +67,9 @@ class _AutoEndNoticeState extends ConsumerState<AutoEndNotice> {
 
     // Lida já ao mostrar: se o app fechar com o diálogo aberto, ele não
     // volta. Uma falha aqui só faz o aviso reaparecer na próxima abertura.
-    ref.read(markNotificationReadProvider).call(uid, pending.id).ignore();
+    ref
+        .read(markNotificationsReadProvider)
+        .call(uid, <String>[pending.id]).ignore();
     final notification = pending;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _show(notification);
@@ -71,33 +77,24 @@ class _AutoEndNoticeState extends ConsumerState<AutoEndNotice> {
   }
 
   Future<void> _show(AppNotification notification) async {
-    final rate = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Container(
-          width: 48,
-          height: 48,
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceMuted,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.schedule, color: AppColors.primary),
+    final rate = await confirmAction(
+      context,
+      icon: Container(
+        width: 48,
+        height: 48,
+        decoration: const BoxDecoration(
+          color: AppColors.surfaceMuted,
+          shape: BoxShape.circle,
         ),
-        title: const Text(AppStrings.notificationAutoEndedTitle),
-        content: Text(AppStrings.autoEndDialogBody(notification.eventTitle)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(AppStrings.autoEndDialogLater),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(AppStrings.autoEndDialogRate),
-          ),
-        ],
+        child: const Icon(Icons.schedule, color: AppColors.primary),
       ),
+      title: AppStrings.notificationAutoEndedTitle,
+      body: AppStrings.autoEndDialogBody(notification.eventTitle),
+      cancel: AppStrings.autoEndDialogLater,
+      confirm: AppStrings.autoEndDialogRate,
+      tone: ConfirmTone.primary,
     );
-    if (rate == true && mounted) {
+    if (rate && mounted) {
       context.push(AppRoutes.eventRatingPath(notification.eventId));
     }
   }

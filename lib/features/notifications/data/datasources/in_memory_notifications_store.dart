@@ -36,15 +36,13 @@ class InMemoryNotificationsStore {
     yield* _changes.stream.map((_) => of(uid));
   }
 
-  /// Uma notificação por participante, com o id determinístico; a do
-  /// criador que encerrou à mão já nasce lida. Repetir não duplica.
+  /// Uma notificação por participante; a do criador que encerrou à mão já
+  /// nasce lida.
   void createEventEnded(Event event, {required DateTime at}) {
-    final id = eventEndedNotificationId(event.id);
-    for (final uid in event.participantIds.toSet()) {
-      final list = _byUser.putIfAbsent(uid, () => <AppNotification>[]);
-      if (list.any((n) => n.id == id)) continue;
-      list.add(AppNotification(
-        id: id,
+    _deliver(
+      event.participantIds.toSet(),
+      (uid) => AppNotification(
+        id: eventEndedNotificationId(event.id),
         type: AppNotificationType.eventEnded,
         eventId: event.id,
         eventTitle: event.title,
@@ -53,24 +51,20 @@ class InMemoryNotificationsStore {
         endedAutomatically: event.endedAutomatically,
         createdAt: at,
         readAt: uid == event.creator.id && !event.endedAutomatically ? at : null,
-      ));
-    }
-    _changes.add(null);
+      ),
+    );
   }
 
-  /// O aviso da Exclusão pelo Organizador, para todos menos ele, com o id
-  /// determinístico da callable. Repetir não duplica.
+  /// O aviso da Exclusão pelo Organizador, para todos menos ele.
   void createEventCancelled(
     Event event, {
     String? reason,
     required DateTime at,
   }) {
-    final id = eventCancelledNotificationId(event.id);
-    for (final uid in event.participantIds.toSet()..remove(event.creator.id)) {
-      final list = _byUser.putIfAbsent(uid, () => <AppNotification>[]);
-      if (list.any((n) => n.id == id)) continue;
-      list.add(AppNotification(
-        id: id,
+    _deliver(
+      event.participantIds.toSet()..remove(event.creator.id),
+      (_) => AppNotification(
+        id: eventCancelledNotificationId(event.id),
         type: AppNotificationType.eventCancelled,
         eventId: event.id,
         eventTitle: event.title,
@@ -80,17 +74,22 @@ class InMemoryNotificationsStore {
         createdAt: at,
         cancelledByOrganizer: true,
         reason: reason,
-      ));
+      ),
+    );
+  }
+
+  /// Um aviso para cada um de [uids]. Repetir não duplica: o id é
+  /// determinístico, como o das Functions.
+  void _deliver(Set<String> uids, AppNotification Function(String uid) notice) {
+    for (final uid in uids) {
+      final list = _byUser.putIfAbsent(uid, () => <AppNotification>[]);
+      final delivered = notice(uid);
+      if (list.every((n) => n.id != delivered.id)) list.add(delivered);
     }
     _changes.add(null);
   }
 
-  void markRead(String uid, String notificationId, {required DateTime at}) {
-    _update(uid, (n) => n.id == notificationId && !n.isRead,
-        (n) => n.copyWith(readAt: at));
-  }
-
-  void markAllRead(String uid, Iterable<String> ids, {required DateTime at}) {
+  void markRead(String uid, Iterable<String> ids, {required DateTime at}) {
     final wanted = ids.toSet();
     _update(uid, (n) => wanted.contains(n.id) && !n.isRead,
         (n) => n.copyWith(readAt: at));

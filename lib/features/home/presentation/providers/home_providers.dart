@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_flags.dart';
+import '../../../../core/constants/app_geo.dart';
 import '../../../../core/providers/clock_providers.dart';
 import '../../../../core/providers/location_providers.dart';
 import '../../../../shared/models/event.dart';
@@ -34,9 +35,8 @@ final getCategoriesProvider = Provider<GetCategories>(
   (ref) => GetCategories(ref.watch(homeRepositoryProvider)),
 );
 
-final getNearbyEventsProvider = Provider<GetNearbyEvents>(
-  (ref) => GetNearbyEvents(ref.watch(homeRepositoryProvider)),
-);
+final getNearbyEventsProvider =
+    Provider<GetNearbyEvents>((_) => const GetNearbyEvents());
 
 /// Categorias do carrossel, seguindo os esportes favoritos do perfil.
 ///
@@ -52,21 +52,29 @@ final categoriesProvider = Provider<List<SportCategory>>((ref) {
   return ref.watch(getCategoriesProvider).call(favoriteSports: favoriteSports);
 });
 
-/// Eventos próximos à posição real do usuário (RF03). Aguarda a
-/// resolução da localização (com fallback para o centro de Taquara —
-/// ver [userPositionProvider]) e então lê a consulta geográfica uma vez.
-/// Recarrega ao puxar a Home e pelo `invalidateEventLists`.
+/// Eventos ainda não encerrados, lidos uma vez do Firestore. É o que se
+/// invalida para recarregar a Home (ao puxar, e no `invalidateEventLists`).
 ///
 /// O uid só está aqui para refazer a consulta quando o usuário troca: no
 /// logout as regras do Firestore recusam a leitura com `permission-denied`,
 /// e sem isto quem entrava de novo via a Home presa no erro até reabrir o app.
-final nearbyEventsProvider = FutureProvider<List<Event>>((ref) async {
+final openEventsProvider = FutureProvider<List<Event>>((ref) {
   ref.watch(authStateProvider.select((auth) => auth.valueOrNull?.uid));
-  // Antes do await: se o uid mudar enquanto a localização resolve, um
-  // `watch` depois dele dispara a asserção de dependência desatualizada.
+  return ref.watch(homeRepositoryProvider).fetchOpenEvents();
+});
+
+/// Eventos próximos à posição do usuário (RF03).
+///
+/// Não espera a localização: enquanto ela não chega, a conta parte do centro
+/// de Taquara, e cada posição melhor refaz a ordem sobre o lote já lido. A
+/// Home ficava em branco até 10 s dentro de casa, com o GPS mudo.
+final nearbyEventsProvider = Provider<AsyncValue<List<Event>>>((ref) {
+  final center =
+      ref.watch(userPositionProvider).valueOrNull ?? AppGeo.taquaraCenter;
   final getNearbyEvents = ref.watch(getNearbyEventsProvider);
-  final position = await ref.watch(userPositionProvider.future);
-  return getNearbyEvents(position);
+  return ref
+      .watch(openEventsProvider)
+      .whenData((events) => getNearbyEvents(events, center));
 });
 
 /// Nome de exibição do usuário logado, vindo do AuthUser autenticado.

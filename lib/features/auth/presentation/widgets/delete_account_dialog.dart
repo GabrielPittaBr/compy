@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../providers/auth_providers.dart';
 
 /// Confirma e exclui a conta do usuário logado.
@@ -21,15 +22,44 @@ Future<void> confirmAndDeleteAccount(BuildContext context, WidgetRef ref) async 
   if (password == null || !context.mounted) return;
 
   if (needsPassword && password.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text(AppStrings.profileDeleteAccountPasswordEmpty)),
-    );
+    ScaffoldMessenger.of(context)
+        .showNotice(AppStrings.profileDeleteAccountPasswordEmpty);
     return;
   }
 
   await ref
       .read(authControllerProvider.notifier)
       .deleteAccount(password: needsPassword ? password : null);
+}
+
+/// Botão vermelho que abre [confirmAndDeleteAccount].
+class DeleteAccountButton extends ConsumerWidget {
+  const DeleteAccountButton({
+    required this.label,
+    required this.busy,
+    this.enabled = true,
+    super.key,
+  });
+
+  final String label;
+
+  /// Exclusão em andamento: o botão desliga e mostra "Aguarde...".
+  final bool busy;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FilledButton(
+      onPressed: busy || !enabled
+          ? null
+          : () => confirmAndDeleteAccount(context, ref),
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.error,
+        foregroundColor: Colors.white,
+      ),
+      child: Text(busy ? AppStrings.authLoading : label),
+    );
+  }
 }
 
 /// Devolve a senha digitada (vazia para quem entrou com Google) ou `null`

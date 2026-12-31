@@ -6,13 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/age_rules.dart';
-import '../../../../core/utils/username_rules.dart';
-import '../../../../shared/widgets/avatar_picker.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../domain/entities/auth_user.dart';
+import '../auth_errors.dart';
 import '../providers/auth_providers.dart';
+import '../widgets/auth_form_page.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/legal_consent_fields.dart';
+import '../widgets/registration_fields.dart';
 
 /// Tela intermediária exibida após login com Google pela primeira vez.
 ///
@@ -61,115 +62,64 @@ class _UsernamePageState extends ConsumerState<UsernamePage> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
 
-    ref.listen(authControllerProvider, (_, next) {
-      next.whenOrNull(
-        error: (e, _) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(firebaseAuthErrorMessage(e)),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        },
-      );
-    });
+    showAuthErrors(context, ref);
 
     final bool isLoading = authState.isLoading;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    return AuthFormPage(
+      formKey: _formKey,
       appBar: AppBar(title: Text(AppStrings.authChooseUsername)),
-      body: SafeArea(
-        // Rola como o cadastro: com a foto, o formulário não cabe em tela
-        // pequena com o teclado aberto.
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(
-                  AppStrings.authChooseUsernameHint,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.onSurfaceMuted,
-                      ),
-                ),
-                const SizedBox(height: 24),
-
-                // Foto (sugerida pelo Google, opcional)
-                ListenableBuilder(
-                  listenable: _nameController,
-                  builder: (_, __) => AvatarPicker(
-                    name: _nameController.text,
-                    photoUrl: _photoUrl,
-                    photoBytes: _photo,
-                    busy: isLoading,
-                    onPicked: (Uint8List photo) => setState(() {
-                      _photo = photo;
-                      _photoUrl = null;
-                    }),
-                    onRemoved: () => setState(() {
-                      _photo = null;
-                      _photoUrl = null;
-                    }),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Nome (editável, pré-preenchido pelo Google)
-                AuthTextField(
-                  hint: AppStrings.authName,
-                  controller: _nameController,
-                  keyboardType: TextInputType.name,
-                  textInputAction: TextInputAction.next,
-                  maxLength: kMaxDisplayNameLength,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? AppStrings.authErrorNameEmpty
-                      : null,
-                ),
-                const SizedBox(height: 12),
-
-                // E-mail (read-only, vindo do Google)
-                AuthTextField(
-                  hint: AppStrings.authEmail,
-                  initialValue: widget.user.email,
-                  readOnly: true,
-                  keyboardType: TextInputType.emailAddress,
-                ),
-                const SizedBox(height: 12),
-
-                // Username (editável)
-                AuthTextField(
-                  hint: AppStrings.authUsernameField,
-                  controller: _usernameController,
-                  textInputAction: TextInputAction.next,
-                  maxLength: UsernameRules.maxLength,
-                  inputFormatters: UsernameRules.inputFormatters,
-                  validator: UsernameRules.validate,
-                ),
-                const SizedBox(height: 12),
-
-                // Data de nascimento e aceite (LGPD, ECA Digital)
-                BirthDateField(
-                  controller: _birthDateController,
-                  textInputAction: TextInputAction.done,
-                  enforceMinimumAge: false,
-                ),
-                const SizedBox(height: 8),
-                LegalAcceptanceField(),
-
-                const SizedBox(height: 20),
-
-                PrimaryButton(
-                  label: isLoading ? AppStrings.authLoading : AppStrings.authConfirmUsername,
-                  onPressed: isLoading ? null : _submit,
-                ),
-              ],
-            ),
-          ),
+      children: <Widget>[
+        Text(
+          AppStrings.authChooseUsernameHint,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.onSurfaceMuted,
+              ),
         ),
-      ),
+        const SizedBox(height: 24),
+
+        // Foto e nome vêm preenchidos pelo Google e podem mudar aqui.
+        PhotoAndNameFields(
+          nameController: _nameController,
+          photo: _photo,
+          photoUrl: _photoUrl,
+          busy: isLoading,
+          onPhotoChanged: (photo) => setState(() {
+            _photo = photo;
+            _photoUrl = null;
+          }),
+        ),
+        const SizedBox(height: 12),
+
+        // E-mail (read-only, vindo do Google)
+        AuthTextField(
+          hint: AppStrings.authEmail,
+          initialValue: widget.user.email,
+          readOnly: true,
+          keyboardType: TextInputType.emailAddress,
+        ),
+        const SizedBox(height: 12),
+        UsernameField(
+          hint: AppStrings.authUsernameField,
+          controller: _usernameController,
+        ),
+        const SizedBox(height: 12),
+
+        // Data de nascimento e aceite (LGPD, ECA Digital)
+        BirthDateField(
+          controller: _birthDateController,
+          textInputAction: TextInputAction.done,
+          enforceMinimumAge: false,
+        ),
+        const SizedBox(height: 8),
+        LegalAcceptanceField(),
+        const SizedBox(height: 20),
+        PrimaryButton(
+          label: AppStrings.authConfirmUsername,
+          busy: isLoading,
+          onPressed: _submit,
+        ),
+      ],
     );
   }
 

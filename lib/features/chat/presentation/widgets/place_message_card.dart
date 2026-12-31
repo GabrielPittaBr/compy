@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_network_image.dart';
 import '../../../../shared/models/sport.dart';
 import '../../../../shared/models/sport_place.dart';
 import '../../../maps/presentation/providers/maps_providers.dart';
@@ -106,16 +106,11 @@ class _PlaceMessageCardContent extends StatelessWidget {
           children: <Widget>[
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: CachedNetworkImage(
-                imageUrl: imageUrl,
+              child: AppNetworkImage(
+                url: imageUrl,
                 height: 110,
                 width: 220,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(
-                  height: 110,
-                  color: AppColors.surfaceMuted,
-                  child: Icon(sport.icon, size: 40, color: sport.color),
-                ),
+                fallback: Icon(sport.icon, size: 40, color: sport.color),
               ),
             ),
             const SizedBox(height: 8),

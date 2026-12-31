@@ -1,17 +1,31 @@
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/constants/app_geo.dart';
 import '../../../../shared/models/event.dart';
-import '../repositories/home_repository.dart';
 
-/// Usecase que expõe a lista de eventos próximos à posição do usuário.
+/// Recorta os eventos pelo raio em volta de [center] e ordena por distância
+/// crescente (RF03 — proximidade real).
 ///
-/// Hoje é só um repassador, mas mantemos a camada para acomodar futuras
-/// regras de matchmaking (RF03 — proximidade + nível + interesses) sem
-/// vazá-las para a UI.
+/// É conta pura, sobre o lote já lido: quando a posição melhora, a lista se
+/// refaz sem nova consulta ao Firestore. Futuras regras de matchmaking (nível
+/// e interesses) entram aqui, sem vazar para a UI.
 class GetNearbyEvents {
-  const GetNearbyEvents(this._repository);
-  final HomeRepository _repository;
+  const GetNearbyEvents();
 
-  Future<List<Event>> call(LatLng center) =>
-      _repository.fetchNearbyEvents(center);
+  static const Distance _distance = Distance();
+
+  List<Event> call(
+    List<Event> events,
+    LatLng center, {
+    double radiusKm = AppGeo.nearbyRadiusKm,
+  }) {
+    final nearby = <({Event event, double km})>[];
+    for (final event in events) {
+      final km =
+          _distance.as(LengthUnit.Kilometer, center, event.coordinates);
+      if (km <= radiusKm) nearby.add((event: event, km: km));
+    }
+    nearby.sort((a, b) => a.km.compareTo(b.km));
+    return <Event>[for (final e in nearby) e.event];
+  }
 }

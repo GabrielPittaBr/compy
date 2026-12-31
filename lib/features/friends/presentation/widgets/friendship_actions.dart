@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/action_button.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
+import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/entities/friendship.dart';
 import '../providers/friends_providers.dart';
 
@@ -18,25 +20,13 @@ Future<void> runFriendshipAction(
   Friendship? relation,
 }) async {
   if (action == FriendshipAction.remove) {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text(AppStrings.friendsRemoveTitle),
-        content: const Text(AppStrings.friendsRemoveBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text(AppStrings.commonCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text(AppStrings.friendsRemove),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: AppStrings.friendsRemoveTitle,
+      body: AppStrings.friendsRemoveBody,
+      confirm: AppStrings.friendsRemove,
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
   }
   final messenger = ScaffoldMessenger.of(context);
   final success = await ref
@@ -45,10 +35,9 @@ Future<void> runFriendshipAction(
   if (!messenger.mounted) return;
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-        content: Text(success
-            ? AppStrings.friendshipSuccess(action.name)
-            : AppStrings.friendsOperationError)));
+    ..showNotice(success
+        ? AppStrings.friendshipSuccess(action.name)
+        : AppStrings.friendsOperationError);
 }
 
 /// Ações do perfil de outra pessoa: amizade e mensagem, lado a lado.

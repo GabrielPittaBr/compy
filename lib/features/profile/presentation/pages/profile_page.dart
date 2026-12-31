@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/centered_message.dart';
+import '../../../../shared/widgets/section_title.dart';
+import '../../../../shared/widgets/sport_chips.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../ratings/domain/entities/rating_summary.dart';
 import '../../../ratings/presentation/providers/ratings_providers.dart';
 import '../providers/profile_providers.dart';
 import '../widgets/badges_row.dart';
-import '../widgets/favorite_sports_chips.dart';
 import '../widgets/friends_avatars.dart';
 import '../widgets/photo_gallery.dart';
 import '../widgets/profile_header.dart';
@@ -52,17 +54,26 @@ class ProfilePage extends ConsumerWidget {
                 Text(profile.bio.trim()),
               ],
               const SizedBox(height: 24),
-              _SectionTitle(
-                AppStrings.profileFavoriteSports,
-                // Entrada dedicada em vez de sequestrar "Editar perfil":
-                // aquele botão ainda vai abrir a edição completa (bio, foto),
-                // e prometer isso aqui seria mentira.
-                onEdit: () => context.push(AppRoutes.profileFavoriteSports),
+              Row(
+                children: <Widget>[
+                  const SectionTitle(AppStrings.profileFavoriteSports),
+                  const Spacer(),
+                  // Entrada dedicada em vez de sequestrar "Editar perfil":
+                  // aquele botão abre a edição do nome, da bio e da foto.
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    color: AppColors.onSurfaceMuted,
+                    tooltip: AppStrings.profileEditFavoriteSports,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        context.push(AppRoutes.profileFavoriteSports),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
-              FavoriteSportsChips(sports: profile.favoriteSports),
+              SportChips(profile.favoriteSports),
               const SizedBox(height: 24),
-              const _SectionTitle(AppStrings.profileBadges),
+              const SectionTitle(AppStrings.profileBadges),
               const SizedBox(height: 12),
               BadgesRow(
                 badges: profile.badges,
@@ -71,7 +82,7 @@ class ProfilePage extends ConsumerWidget {
               const SizedBox(height: 24),
               const FriendsSection(),
               const SizedBox(height: 24),
-              const _SectionTitle(AppStrings.profileRatings),
+              const SectionTitle(AppStrings.profileRatings),
               const SizedBox(height: 12),
               RatingBreakdown(
                 summary: ref
@@ -83,7 +94,7 @@ class ProfilePage extends ConsumerWidget {
                     RatingSummary.empty,
               ),
               const SizedBox(height: 24),
-              const _SectionTitle(AppStrings.profileGallery),
+              const SectionTitle(AppStrings.profileGallery),
               const SizedBox(height: 12),
               PhotoGallery(photos: profile.gallery),
               const SizedBox(height: 32),
@@ -91,42 +102,8 @@ class ProfilePage extends ConsumerWidget {
           ),
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Erro: $e')),
+        error: (e, _) => CenteredMessage(AppStrings.unexpectedError(e)),
       ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text, {this.onEdit});
-
-  final String text;
-
-  /// Quando presente, a seção ganha um lápis à direita do título.
-  final VoidCallback? onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    const TextStyle style = TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w700,
-      color: AppColors.onSurface,
-    );
-
-    if (onEdit == null) return Text(text, style: style);
-
-    return Row(
-      children: <Widget>[
-        Text(text, style: style),
-        const Spacer(),
-        IconButton(
-          icon: const Icon(Icons.edit_outlined, size: 20),
-          color: AppColors.onSurfaceMuted,
-          tooltip: AppStrings.profileEditFavoriteSports,
-          visualDensity: VisualDensity.compact,
-          onPressed: onEdit,
-        ),
-      ],
     );
   }
 }

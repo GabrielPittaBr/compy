@@ -119,6 +119,7 @@ Future<_Repositorio> _abrir(
     overrides: <Override>[
       clockProvider.overrideWithValue(() => _agora),
       nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+      currentUserIdProvider.overrideWithValue(quem.id),
       currentUserSummaryProvider.overrideWith((ref) async => quem),
       eventsRepositoryProvider.overrideWithValue(repositorio),
       ratingSummaryProvider.overrideWith(
@@ -129,7 +130,7 @@ Future<_Repositorio> _abrir(
       myEventsProvider.overrideWith((ref) async => const <Event>[]),
       joinedActiveEventsProvider
           .overrideWith((ref) => Stream<List<Event>>.value(const <Event>[])),
-      nearbyEventsProvider.overrideWith((ref) async => const <Event>[]),
+      openEventsProvider.overrideWith((ref) async => const <Event>[]),
     ],
     child: MaterialApp.router(routerConfig: router),
   ));

@@ -106,3 +106,7 @@ String initials(String name) {
   final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
   return words.take(2).map((w) => w[0].toUpperCase()).join();
 }
+
+/// Primeira letra maiúscula, o resto como veio.
+String capitalize(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);

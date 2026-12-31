@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mvp_compy/core/constants/app_strings.dart';
-import 'package:mvp_compy/features/chat/presentation/providers/chat_providers.dart';
+import 'package:mvp_compy/features/profile/presentation/providers/profile_providers.dart';
 import 'package:mvp_compy/features/safety/data/datasources/in_memory_safety_store.dart';
 import 'package:mvp_compy/features/safety/domain/entities/report.dart';
 import 'package:mvp_compy/features/safety/presentation/providers/safety_providers.dart';

@@ -4,11 +4,10 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../shared/models/user_summary.dart';
 import '../../../../shared/widgets/action_button.dart';
+import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../chat/presentation/open_conversation.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/entities/friendship.dart';
 import '../providers/friends_providers.dart';
@@ -41,7 +40,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage>
   }
 
   Widget _empty(_Tab tab) => switch (tab) {
-        _Tab.friends => _EmptyState(
+        _Tab.friends => EmptyState(
             icon: Icons.group_outlined,
             title: AppStrings.friendsEmptyFriendsTitle,
             hint: AppStrings.friendsEmptyFriendsHint,
@@ -51,12 +50,12 @@ class _FriendsPageState extends ConsumerState<FriendsPage>
                 tone: ActionTone.outlined,
                 onPressed: () => context.push(AppRoutes.friendsSearch)),
           ),
-        _Tab.received => const _EmptyState(
+        _Tab.received => const EmptyState(
             icon: Icons.inbox_outlined,
             title: AppStrings.friendsEmptyReceivedTitle,
             hint: AppStrings.friendsEmptyReceivedHint,
           ),
-        _Tab.sent => const _EmptyState(
+        _Tab.sent => const EmptyState(
             icon: Icons.outbox_outlined,
             title: AppStrings.friendsEmptySentTitle,
             hint: AppStrings.friendsEmptySentHint,
@@ -111,7 +110,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage>
               ])),
       body: relations.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => _EmptyState(
+        error: (_, __) => EmptyState(
           icon: Icons.cloud_off_outlined,
           title: AppStrings.friendsLoadError,
           action: ActionButton(
@@ -165,18 +164,10 @@ class _FriendRow extends ConsumerStatefulWidget {
   ConsumerState<_FriendRow> createState() => _FriendRowState();
 }
 
-class _FriendRowState extends ConsumerState<_FriendRow> {
-  bool _opening = false;
-
+class _FriendRowState extends ConsumerState<_FriendRow>
+    with OpensConversation {
   void _run(FriendshipAction action) => runFriendshipAction(context, ref,
       peerId: widget.peerId, action: action, relation: widget.relation);
-
-  Future<void> _message(UserSummary person) async {
-    if (_opening) return;
-    setState(() => _opening = true);
-    await pushConversationWith(context, ref, person);
-    if (mounted) setState(() => _opening = false);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -198,14 +189,16 @@ class _FriendRowState extends ConsumerState<_FriendRow> {
       _Tab.friends => Row(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
               tooltip: AppStrings.profileMessage,
-              icon: _opening
+              icon: openingConversation
                   ? const SizedBox.square(
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.chat_bubble_outline_rounded),
               color: AppColors.primary,
               onPressed:
-                  person == null || _opening ? null : () => _message(person)),
+                  person == null || openingConversation
+                  ? null
+                  : () => openConversation(person)),
           PopupMenuButton<FriendshipAction>(
             tooltip: AppStrings.friendsMoreOptions,
             icon: const Icon(Icons.more_vert, color: AppColors.onSurfaceMuted),
@@ -313,42 +306,4 @@ class _FriendRowState extends ConsumerState<_FriendRow> {
       ),
     );
   }
-}
-
-/// Estado vazio ou de erro de uma aba: ícone, título, dica e ação opcional.
-class _EmptyState extends StatelessWidget {
-  const _EmptyState(
-      {required this.icon, required this.title, this.hint, this.action});
-  final IconData icon;
-  final String title;
-  final String? hint;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                  color: AppColors.primary.withAlpha(20),
-                  shape: BoxShape.circle),
-              child: Icon(icon, size: 32, color: AppColors.primary),
-            ),
-            const SizedBox(height: 16),
-            Text(title,
-                textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            if (hint != null) ...[
-              const SizedBox(height: 6),
-              Text(hint!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.onSurfaceMuted)),
-            ],
-            if (action != null) ...[const SizedBox(height: 20), action!],
-          ]),
-        ),
-      );
 }

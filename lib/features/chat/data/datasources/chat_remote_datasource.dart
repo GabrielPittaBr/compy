@@ -11,26 +11,39 @@ class ChatRemoteDataSource {
   ChatRemoteDataSource(this._firestore);
   final FirebaseFirestore _firestore;
 
-  /// Página de conversas do usuário, mais recentes primeiro. Passe o
-  /// último documento da página anterior em [startAfter] para buscar a
-  /// próxima (paginação com `startAfterDocument`).
+  DocumentReference<Map<String, dynamic>> _conversation(String id) =>
+      _firestore.collection('conversations').doc(id);
+
+  /// Conversas de [userId], mais recentes primeiro.
   ///
   /// Requer índice composto `members` (array-contains) +
   /// `lastMessageAt` (desc) — ver `firestore.indexes.json`.
+  Query<Map<String, dynamic>> _conversationsOf(String userId, int limit) =>
+      _firestore
+          .collection('conversations')
+          .where('members', arrayContains: userId)
+          .orderBy('lastMessageAt', descending: true)
+          .limit(limit);
+
+  /// Mensagens da conversa, da mais recente para a mais antiga. O `orderBy`
+  /// desc numa subcoleção usa o índice automático.
+  Query<Map<String, dynamic>> _messagesOf(String conversationId, int limit) =>
+      _conversation(conversationId)
+          .collection('messages')
+          .orderBy('sentAt', descending: true)
+          .limit(limit);
+
+  /// Página de conversas do usuário, mais recentes primeiro. Passe o
+  /// último documento da página anterior em [startAfter] para buscar a
+  /// próxima (paginação com `startAfterDocument`).
   Future<QuerySnapshot<Map<String, dynamic>>> fetchConversationsPage(
     String userId, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int limit = 10,
   }) {
-    Query<Map<String, dynamic>> query = _firestore
-        .collection('conversations')
-        .where('members', arrayContains: userId)
-        .orderBy('lastMessageAt', descending: true)
-        .limit(limit);
-    if (startAfter != null) {
-      query = query.startAfterDocument(startAfter);
-    }
-    return query.get();
+    final query = _conversationsOf(userId, limit);
+    return (startAfter == null ? query : query.startAfterDocument(startAfter))
+        .get();
   }
 
   /// Primeira página de conversas, ao vivo.
@@ -39,19 +52,11 @@ class ChatRemoteDataSource {
   /// listener: é dela que saem o preview da última mensagem e o contador de
   /// não-lidas, que mudam sozinhos quando chega mensagem. Sem isso o badge
   /// só apareceria depois de o usuário puxar a lista para atualizar.
-  ///
-  /// Usa o mesmo índice composto da consulta paginada.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchConversationsFirstPage(
     String userId, {
     int limit = 10,
-  }) {
-    return _firestore
-        .collection('conversations')
-        .where('members', arrayContains: userId)
-        .orderBy('lastMessageAt', descending: true)
-        .limit(limit)
-        .snapshots();
-  }
+  }) =>
+      _conversationsOf(userId, limit).snapshots();
 
   /// Uma conversa avulsa, pelo id.
   ///
@@ -61,8 +66,19 @@ class ChatRemoteDataSource {
   /// esperada aqui é `permission-denied`, não "documento inexistente".
   Future<DocumentSnapshot<Map<String, dynamic>>> fetchConversation(
     String conversationId,
-  ) {
-    return _firestore.collection('conversations').doc(conversationId).get();
+  ) =>
+      _conversation(conversationId).get();
+
+  /// Se a conversa está na cópia que o Firestore guarda no aparelho. Não vai
+  /// à rede: `false` quer dizer "não sei", e não "não existe".
+  Future<bool> isConversationStored(String conversationId) async {
+    try {
+      final doc = await _conversation(conversationId)
+          .get(const GetOptions(source: Source.cache));
+      return doc.exists;
+    } on FirebaseException {
+      return false;
+    }
   }
 
   /// As [limit] mensagens mais recentes, ao vivo (RNF02), da mais recente
@@ -70,16 +86,12 @@ class ChatRemoteDataSource {
   ///
   /// Antes a sala ouvia o histórico inteiro: cada abertura lia todas as
   /// mensagens da conversa. As anteriores vêm de [fetchMessagesBefore], uma
-  /// vez só. O `orderBy` desc numa subcoleção usa o índice automático.
+  /// vez só.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchRecentMessages(
     String conversationId, {
     int limit = 20,
-  }) {
-    return _messages(conversationId)
-        .orderBy('sentAt', descending: true)
-        .limit(limit)
-        .snapshots();
-  }
+  }) =>
+      _messagesOf(conversationId, limit).snapshots();
 
   /// Página de mensagens anteriores a [startAfter], da mais recente para a
   /// mais antiga.
@@ -87,21 +99,12 @@ class ChatRemoteDataSource {
     String conversationId, {
     required DocumentSnapshot<Map<String, dynamic>> startAfter,
     int limit = 20,
-  }) {
-    return _messages(conversationId)
-        .orderBy('sentAt', descending: true)
-        .startAfterDocument(startAfter)
-        .limit(limit)
-        .get();
-  }
+  }) =>
+      _messagesOf(conversationId, limit).startAfterDocument(startAfter).get();
 
-  CollectionReference<Map<String, dynamic>> _messages(String conversationId) =>
-      _firestore
-          .collection('conversations')
-          .doc(conversationId)
-          .collection('messages');
-
-  /// Cria `conversations/{conversationId}`.
+  /// Cria `conversations/{conversationId}`. Devolve `false` se as regras
+  /// recusarem: a conversa pode já existir ou não ser permitida, e quem chama
+  /// é que confere.
   ///
   /// **Só chamar depois de confirmar que a conversa não existe** — quem faz
   /// isso é o repositório. Este `set` não é inofensivo sobre documento
@@ -110,13 +113,13 @@ class ChatRemoteDataSource {
   ///
   /// `memberSummaries` precisa nascer aqui: a regra de update proíbe alterá-lo
   /// depois, então não há segunda chance de preencher nome e avatar.
-  Future<void> createConversation({
+  Future<bool> createConversation({
     required String conversationId,
     required Map<String, dynamic> memberSummaries,
   }) async {
     final members = memberSummaries.keys.toList();
     try {
-      await _firestore.collection('conversations').doc(conversationId).set(
+      await _conversation(conversationId).set(
         <String, Object?>{
           'members': members,
           'memberSummaries': memberSummaries,
@@ -125,14 +128,35 @@ class ChatRemoteDataSource {
           'unreadCounts': <String, Object?>{for (final uid in members) uid: 0},
         },
       );
+      return true;
     } on FirebaseException catch (e) {
       // Os dois lados criando ao mesmo tempo: o perdedor da corrida tenta
-      // gravar membros diferentes dos que já estão lá e é recusado. O
-      // documento existe, que é o que importa para seguir.
-      if (e.code == 'permission-denied' || e.code == 'already-exists') return;
+      // gravar membros diferentes dos que já estão lá e é recusado.
+      if (e.code == 'permission-denied' || e.code == 'already-exists') {
+        return false;
+      }
       rethrow;
     }
   }
+
+  /// Os campos que toda mensagem tem.
+  static Map<String, Object?> _message(String senderId, String text) =>
+      <String, Object?>{
+        'senderId': senderId,
+        'text': text,
+        'sentAt': FieldValue.serverTimestamp(),
+      };
+
+  /// O rodapé da conversa depois de uma mensagem para [peerId].
+  static Map<String, Object?> _footer(String peerId, String text) =>
+      <String, Object?>{
+        'lastMessage': text,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        // Notação de ponto: mexe só na chave do peer e preserva a do
+        // remetente. As regras enxergam `unreadCounts` como campo alterado,
+        // que está na lista permitida do update.
+        'unreadCounts.$peerId': FieldValue.increment(1),
+      };
 
   /// Grava a mensagem e o rodapé da conversa no mesmo lote.
   ///
@@ -158,21 +182,9 @@ class ChatRemoteDataSource {
     }
 
     final batch = _firestore.batch();
-    final convRef = _firestore.collection('conversations').doc(conversationId);
-    final msgRef = convRef.collection('messages').doc();
-    batch.set(msgRef, <String, Object?>{
-      'senderId': senderId,
-      'text': text,
-      'sentAt': FieldValue.serverTimestamp(),
-    });
-    batch.update(convRef, <String, Object?>{
-      'lastMessage': text,
-      'lastMessageAt': FieldValue.serverTimestamp(),
-      // Notação de ponto: mexe só na chave do peer e preserva a do remetente.
-      // As regras enxergam `unreadCounts` como campo alterado, que está na
-      // lista permitida do update.
-      'unreadCounts.$peerId': FieldValue.increment(1),
-    });
+    final convRef = _conversation(conversationId);
+    batch.set(convRef.collection('messages').doc(), _message(senderId, text));
+    batch.update(convRef, _footer(peerId, text));
     return batch.commit();
   }
 
@@ -188,7 +200,7 @@ class ChatRemoteDataSource {
     required String text,
     required String placeId,
   }) {
-    final convRef = _firestore.collection('conversations').doc(conversationId);
+    final convRef = _conversation(conversationId);
     final placeRef = _firestore.collection('places').doc(placeId);
     final messageRef = convRef.collection('messages').doc();
 
@@ -208,17 +220,11 @@ class ChatRemoteDataSource {
         primarySport: place.primarySport,
       );
       transaction.set(messageRef, <String, Object?>{
-        'senderId': senderId,
-        'text': text,
-        'sentAt': FieldValue.serverTimestamp(),
+        ..._message(senderId, text),
         'placeId': place.id,
         'placeSnapshot': snapshot.toMap(),
       });
-      transaction.update(convRef, <String, Object?>{
-        'lastMessage': text,
-        'lastMessageAt': FieldValue.serverTimestamp(),
-        'unreadCounts.$peerId': FieldValue.increment(1),
-      });
+      transaction.update(convRef, _footer(peerId, text));
     });
   }
 
@@ -226,10 +232,7 @@ class ChatRemoteDataSource {
   Future<void> markAsRead({
     required String conversationId,
     required String userId,
-  }) {
-    return _firestore
-        .collection('conversations')
-        .doc(conversationId)
-        .update(<String, Object?>{'unreadCounts.$userId': 0});
-  }
+  }) =>
+      _conversation(conversationId)
+          .update(<String, Object?>{'unreadCounts.$userId': 0});
 }

@@ -8,7 +8,9 @@ import '../../../../core/utils/external_links.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../domain/entities/auth_user.dart';
 import '../../domain/entities/legal_consent.dart';
+import '../auth_errors.dart';
 import '../providers/auth_providers.dart';
+import '../widgets/auth_form_page.dart';
 import '../widgets/delete_account_dialog.dart';
 import '../widgets/legal_consent_fields.dart';
 
@@ -44,81 +46,58 @@ class _ConsentPageState extends ConsumerState<ConsentPage> {
     final bool needsBirthDate = user?.birthDate == null;
     final bool isLoading = authState.isLoading;
 
-    ref.listen(authControllerProvider, (_, next) {
-      next.whenOrNull(
-        error: (Object error, _) {
-          if (error is UnderageException) {
-            setState(() => _underage = true);
-            return;
-          }
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(firebaseAuthErrorMessage(error)),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        },
-      );
+    showAuthErrors(context, ref, handled: (error) {
+      if (error is! UnderageException) return false;
+      setState(() => _underage = true);
+      return true;
     });
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    return AuthFormPage(
+      formKey: _formKey,
       appBar: AppBar(
         title: const Text(AppStrings.consentTitle),
         automaticallyImplyLeading: false,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-          child: _underage
-              ? _UnderagePanel(busy: isLoading)
-              : Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Text(
-                        AppStrings.consentHeadline,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        needsBirthDate
-                            ? AppStrings.consentBodyFirst
-                            : AppStrings.consentBodyRenew,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: AppColors.onSurfaceMuted,
-                            ),
-                      ),
-                      const SizedBox(height: 24),
-                      if (needsBirthDate) ...<Widget>[
-                        BirthDateField(
-                          controller: _birthDateController,
-                          textInputAction: TextInputAction.done,
-                          enforceMinimumAge: false,
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      LegalAcceptanceField(),
-                      const SizedBox(height: 20),
-                      PrimaryButton(
-                        label: isLoading
-                            ? AppStrings.authLoading
-                            : AppStrings.consentContinue,
-                        onPressed: isLoading ? null : () => _submit(needsBirthDate),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: isLoading
-                            ? null
-                            : () => ref.read(authControllerProvider.notifier).signOut(),
-                        child: const Text(AppStrings.consentSignOut),
-                      ),
-                    ],
-                  ),
+      children: _underage
+          ? <Widget>[_UnderagePanel(busy: isLoading)]
+          : <Widget>[
+              Text(
+                AppStrings.consentHeadline,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                needsBirthDate
+                    ? AppStrings.consentBodyFirst
+                    : AppStrings.consentBodyRenew,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.onSurfaceMuted,
+                    ),
+              ),
+              const SizedBox(height: 24),
+              if (needsBirthDate) ...<Widget>[
+                BirthDateField(
+                  controller: _birthDateController,
+                  textInputAction: TextInputAction.done,
+                  enforceMinimumAge: false,
                 ),
-        ),
-      ),
+                const SizedBox(height: 8),
+              ],
+              LegalAcceptanceField(),
+              const SizedBox(height: 20),
+              PrimaryButton(
+                label: AppStrings.consentContinue,
+                busy: isLoading,
+                onPressed: () => _submit(needsBirthDate),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: isLoading
+                    ? null
+                    : () => ref.read(authControllerProvider.notifier).signOut(),
+                child: const Text(AppStrings.consentSignOut),
+              ),
+            ],
     );
   }
 
@@ -156,15 +135,9 @@ class _UnderagePanel extends ConsumerWidget {
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 24),
-        FilledButton(
-          onPressed: busy ? null : () => confirmAndDeleteAccount(context, ref),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.error,
-            foregroundColor: Colors.white,
-          ),
-          child: Text(
-            busy ? AppStrings.authLoading : AppStrings.consentUnderageDelete,
-          ),
+        DeleteAccountButton(
+          label: AppStrings.consentUnderageDelete,
+          busy: busy,
         ),
         const SizedBox(height: 8),
         OutlinedButton(

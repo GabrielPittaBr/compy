@@ -9,12 +9,17 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/firebase_errors.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../../../shared/widgets/avatar_picker.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../../shared/widgets/rounded_text_field.dart';
+import '../../../../shared/widgets/section_title.dart';
+import '../../../auth/presentation/auth_errors.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../auth/presentation/widgets/delete_account_dialog.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/repositories/profile_repository.dart';
+import '../first_profile.dart';
 import '../providers/profile_providers.dart';
 
 /// Edição do nome e da biografia; a foto continua gravada na hora.
@@ -36,6 +41,9 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   String _originalName = '';
   String _originalBio = '';
   String? _profileUid;
+
+  /// O perfil já preencheu os campos.
+  bool _prefilled = false;
   bool _allowPop = false;
   bool _requestingSave = false;
   bool _authSyncPending = false;
@@ -72,32 +80,10 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _prefilled = true;
   }
 
-  /// Vive na página, e não dentro do diálogo, pelo mesmo motivo do
-  /// `_customDurationCtrl` da criação de evento: descartá-lo assim que o
-  /// `showDialog` retorna estoura enquanto a rota ainda anima a saída.
-
-  /// Sem isto, uma reemissão do perfil sobrescreveria o campo já preenchido.
-  bool _prefilled = false;
-
   @override
   void initState() {
     super.initState();
-
-    // Chegando pela aba Perfil o documento já está em cache — é o caso normal.
-    final UserProfile? cached = ref.read(currentProfileProvider).valueOrNull;
-    if (cached != null) {
-      _fill(cached);
-      return;
-    }
-
-    ref.listenManual<AsyncValue<UserProfile>>(currentProfileProvider,
-        (_, AsyncValue<UserProfile> next) {
-      final UserProfile? profile = next.valueOrNull;
-      if (_prefilled || profile == null || !mounted) return;
-      setState(() {
-        _fill(profile);
-      });
-    });
+    onFirstProfile(ref, (profile) => setState(() => _fill(profile)));
   }
 
   @override
@@ -115,19 +101,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     ref.watch(authStateProvider);
     // Sucesso não precisa de tratamento: o controller fecha com `null`, o
     // guard do router vê que não há mais usuário e leva para /login sozinho.
-    ref.listen<AsyncValue<Object?>>(authControllerProvider,
-        (_, AsyncValue<Object?> next) {
-      next.whenOrNull(
-        error: (Object error, _) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(firebaseAuthErrorMessage(error)),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        },
-      );
-    });
+    showAuthErrors(context, ref);
 
     final bool isDeleting = ref.watch(authControllerProvider).isLoading;
     final bool isSavingPhoto = ref.watch(avatarControllerProvider).isLoading;
@@ -157,7 +131,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                 ),
                 const SizedBox(height: 24),
               ],
-              const _Label(AppStrings.profileNameLabel),
+              const SectionTitle.small(AppStrings.profileNameLabel),
               const SizedBox(height: 8),
               TextField(
                 controller: _nameCtrl,
@@ -173,7 +147,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                 ),
               ),
               const SizedBox(height: 12),
-              const _Label(AppStrings.profileBioLabel),
+              const SectionTitle.small(AppStrings.profileBioLabel),
               const SizedBox(height: 8),
               TextField(
                 controller: _bioCtrl,
@@ -197,7 +171,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                 ),
               ),
               const SizedBox(height: 24),
-              const _Label(AppStrings.authUsernameField),
+              const SectionTitle.small(AppStrings.authUsernameField),
               const SizedBox(height: 8),
               IgnorePointer(
                 child: Opacity(
@@ -214,23 +188,16 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
               const SizedBox(height: 32),
               const Divider(),
               const SizedBox(height: 24),
-              const _Label(AppStrings.profileAccountSection),
+              const SectionTitle.small(AppStrings.profileAccountSection),
               const SizedBox(height: 8),
               const _Hint(AppStrings.profileDeleteAccountHint),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
-                  onPressed: isDeleting || savePending ? null : _deleteAccount,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.error,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: Text(
-                    isDeleting
-                        ? AppStrings.authLoading
-                        : AppStrings.profileDeleteAccount,
-                  ),
+                child: DeleteAccountButton(
+                  label: AppStrings.profileDeleteAccount,
+                  busy: isDeleting,
+                  enabled: !savePending,
                 ),
               ),
             ],
@@ -271,10 +238,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
           StateError('Sessão não corresponde ao perfil carregado'),
           StackTrace.current);
       setState(() => _requestingSave = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(AppStrings.profileSaveError),
-        backgroundColor: AppColors.error,
-      ));
+      ScaffoldMessenger.of(context).showError(AppStrings.profileSaveError);
       return;
     }
     final saved = await ref
@@ -292,33 +256,26 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         _authSyncPending = partiallySaved;
       });
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(saved
-          ? AppStrings.profileSaveSuccess
-          : partiallySaved
-              ? AppStrings.profileSavePartial
-              : AppStrings.profileSaveError),
-      backgroundColor: saved ? null : AppColors.error,
-    ));
+    final messenger = ScaffoldMessenger.of(context);
+    if (saved) {
+      messenger.showNotice(AppStrings.profileSaveSuccess);
+    } else {
+      messenger.showError(partiallySaved
+          ? AppStrings.profileSavePartial
+          : AppStrings.profileSaveError);
+    }
   }
 
   Future<void> _confirmLeave() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(AppStrings.profileDiscardTitle),
-        content: const Text(AppStrings.profileDiscardBody),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text(AppStrings.profileContinueEditing)),
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text(AppStrings.profileDiscard)),
-        ],
-      ),
+    final discard = await confirmAction(
+      context,
+      title: AppStrings.profileDiscardTitle,
+      body: AppStrings.profileDiscardBody,
+      cancel: AppStrings.profileContinueEditing,
+      confirm: AppStrings.profileDiscard,
+      tone: ConfirmTone.neutral,
     );
-    if (discard == true && mounted) {
+    if (discard && mounted) {
       setState(() => _allowPop = true);
       await WidgetsBinding.instance.endOfFrame;
       if (mounted) context.pop();
@@ -330,32 +287,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     final bool saved =
         await ref.read(avatarControllerProvider.notifier).save(me, jpeg);
     if (saved || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(AppStrings.photoSaveError),
-        backgroundColor: AppColors.error,
-      ),
-    );
-  }
-
-  Future<void> _deleteAccount() => confirmAndDeleteAccount(context, ref);
-}
-
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: AppColors.onSurface,
-      ),
-    );
+    ScaffoldMessenger.of(context).showError(AppStrings.photoSaveError);
   }
 }
 

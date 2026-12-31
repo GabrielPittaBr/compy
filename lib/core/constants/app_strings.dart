@@ -62,6 +62,9 @@ abstract final class AppStrings {
   static const String commonRetry = 'Tentar novamente';
   static const String commonClose = 'Fechar';
 
+  /// Falha sem mensagem própria: a tela mostra o erro técnico.
+  static String unexpectedError(Object error) => 'Erro: $error';
+
   // Bottom nav
   static const String navHome = 'Início';
   static const String navEvents = 'Eventos';
@@ -145,6 +148,11 @@ abstract final class AppStrings {
   static const String eventExpectedEnd = 'Término previsto';
   static const String eventStartInPast =
       'Esse horário já passou. Escolha um início a partir de agora.';
+  static const String eventNoActivePlaces = 'Nenhum local ativo disponível.';
+  static const String eventCreateOffline =
+      'Reconecte-se para criar o evento. Seus dados foram preservados.';
+  static String eventCreateFailed(Object reason) =>
+      'Erro ao criar evento: $reason';
   static const String eventDuration = 'Duração';
   static const String eventDurationOther = 'Outro';
   static const String eventDurationCustomTitle = 'Duração personalizada';
@@ -493,7 +501,6 @@ abstract final class AppStrings {
   static const String authErrorGeneric = 'Ocorreu um erro. Tente novamente.';
   static const String authErrorProfileLookup =
       'Não foi possível carregar seu perfil. Verifique a conexão e tente novamente.';
-  static const String authRetry = 'Tentar novamente';
   static const String authErrorInvalidCredential =
       'E-mail ou senha incorretos.';
   static const String authErrorEmailAlreadyInUse =
