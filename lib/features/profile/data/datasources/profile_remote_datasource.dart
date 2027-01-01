@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/services/avatar_storage.dart';
 import '../../../../core/utils/firebase_errors.dart';
+import '../../../../core/utils/firestore_queries.dart';
 import '../../../../core/utils/text_normalizer.dart';
 import '../../../../shared/models/sport.dart';
 
@@ -28,14 +29,11 @@ class ProfileRemoteDataSource {
   Future<void> updatePublicDetails(String uid, String name, String bio) async {
     _requireOwner(uid);
     try {
-      await _firestore.collection('users').doc(uid).set(
-        <String, dynamic>{
-          'name': name,
-          'nameLower': TextNormalizer.normalize(name),
-          'bio': bio,
-        },
-        SetOptions(merge: true),
-      );
+      await _merge(uid, <String, dynamic>{
+        'name': name,
+        'nameLower': TextNormalizer.normalize(name),
+        'bio': bio,
+      });
     } catch (error, stack) {
       FirebaseErrors.logFailure('ProfileDetails.firestore', error, stack);
       rethrow;
@@ -63,71 +61,42 @@ class ProfileRemoteDataSource {
     return _firestore.collection('users').doc(userId).snapshots();
   }
 
-  /// Grava o array de esportes favoritos em `users/{uid}`.
+  /// Grava só [fields] em `users/{uid}`.
   ///
   /// `set` com merge, não `update`: preserva os demais campos do perfil em
   /// vez de exigir que o chamador conheça todos eles.
   ///
-  /// Não serve para criar o documento do zero — um `users/{uid}` só com este
-  /// campo é recusado por `validProfile()`, que exige `id == userId`. Nem
+  /// Não serve para criar o documento do zero — um `users/{uid}` só com estes
+  /// campos é recusado por `validProfile()`, que exige `id == userId`. Nem
   /// precisa: quem ainda não tem perfil é mandado para `/username` antes de
-  /// chegar à escolha de esportes.
-  Future<void> updateFavoriteSports(String userId, List<String> sports) {
-    return _firestore.collection('users').doc(userId).set(
-      <String, dynamic>{Sport.favoriteSportsField: sports},
-      SetOptions(merge: true),
-    );
-  }
+  /// chegar às telas que gravam aqui.
+  Future<void> _merge(String userId, Map<String, dynamic> fields) =>
+      _firestore
+          .collection('users')
+          .doc(userId)
+          .set(fields, SetOptions(merge: true));
+
+  /// Grava o array de esportes favoritos em `users/{uid}`.
+  Future<void> updateFavoriteSports(String userId, List<String> sports) =>
+      _merge(userId, <String, dynamic>{Sport.favoriteSportsField: sports});
 
   /// Envia a foto ao Storage e devolve a URL de download.
   Future<String> uploadAvatar(String userId, Uint8List jpeg) =>
       _avatars.upload(userId, jpeg);
 
-  /// Grava `users/{uid}.avatarUrl`. Merge pelo mesmo motivo de
-  /// [updateFavoriteSports].
-  Future<void> updateAvatarUrl(String userId, String avatarUrl) {
-    return _firestore.collection('users').doc(userId).set(
-      <String, dynamic>{'avatarUrl': avatarUrl},
-      SetOptions(merge: true),
-    );
-  }
+  /// Grava `users/{uid}.avatarUrl`.
+  Future<void> updateAvatarUrl(String userId, String avatarUrl) =>
+      _merge(userId, <String, dynamic>{'avatarUrl': avatarUrl});
 
-  /// Usuários cujo handle começa por [handlePrefix] (sem o `@`).
-  ///
-  /// O handle é gravado como `@username` em minúsculo, então a faixa de
-  /// prefixo é montada sobre `@$handlePrefix`. `` é o maior caractere
-  /// da tabela — ele fecha a faixa em "tudo que começa com o prefixo".
-  ///
-  /// Campo único ordenado: o Firestore cria o índice sozinho, sem entrada em
-  /// `firestore.indexes.json`.
+  /// Usuários cujo handle começa por [handlePrefix] (sem o `@`). O handle é
+  /// gravado como `@username`, em minúsculo.
   Future<QuerySnapshot<Map<String, dynamic>>> searchByHandlePrefix(
     String handlePrefix, {
     int limit = 20,
   }) {
-    final start = '@$handlePrefix';
     return _firestore
         .collection('users')
-        .orderBy('handle')
-        .startAt(<Object>[start])
-        .endAt(<Object>['$start'])
-        .limit(limit)
-        .get();
-  }
-
-  /// Perfis cujo nome normalizado começa por [namePrefix].
-  ///
-  /// A consulta é remota e ordenada por `nameLower`; ela não baixa todos os
-  /// perfis para filtrar no cliente.
-  Future<QuerySnapshot<Map<String, dynamic>>> searchByNamePrefix(
-    String namePrefix, {
-    int limit = 20,
-  }) {
-    final start = TextNormalizer.normalize(namePrefix);
-    return _firestore
-        .collection('users')
-        .orderBy('nameLower')
-        .startAt(<Object>[start])
-        .endAt(<Object>['$start'])
+        .startingWith('handle', '@$handlePrefix')
         .limit(limit)
         .get();
   }

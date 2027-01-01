@@ -9,6 +9,9 @@ import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/avatar_image.dart';
+import 'app_messages.dart';
+import 'app_sheet.dart';
+import 'initial_avatar.dart';
 
 /// Foto de perfil com os botões de adicionar, trocar e remover.
 ///
@@ -51,7 +54,6 @@ class AvatarPicker extends StatelessWidget {
         : _hasPhoto
             ? CachedNetworkImageProvider(photoUrl!)
             : null;
-    final String trimmed = name.trim();
     final String label = _hasPhoto ? AppStrings.photoChange : AppStrings.photoAdd;
 
     return Column(
@@ -65,26 +67,11 @@ class AvatarPicker extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
-                CircleAvatar(
+                InitialAvatar(
+                  name: name,
                   radius: 56,
-                  backgroundColor: AppColors.surfaceMuted,
-                  backgroundImage: image,
-                  child: image != null
-                      ? null
-                      : trimmed.isEmpty
-                          ? const Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 36,
-                              color: AppColors.onSurfaceMuted,
-                            )
-                          : Text(
-                              trimmed.characters.first.toUpperCase(),
-                              style: const TextStyle(
-                                fontSize: 40,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
+                  image: image,
+                  emptyIcon: Icons.add_a_photo_outlined,
                 ),
                 if (busy) const CircularProgressIndicator(),
                 const Positioned(
@@ -132,8 +119,6 @@ class AvatarPicker extends StatelessWidget {
 /// caso o motivo já foi mostrado em SnackBar.
 Future<Uint8List?> pickAvatarPhoto(BuildContext context) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  void warn(String message) =>
-      messenger.showSnackBar(SnackBar(content: Text(message)));
 
   // Câmera só onde o `image_picker` sabe abrir uma: na web e no desktop ele
   // cairia no seletor de arquivos de qualquer jeito.
@@ -141,27 +126,20 @@ Future<Uint8List?> pickAvatarPhoto(BuildContext context) async {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
   final ImageSource? source = hasCamera
-      ? await showModalBottomSheet<ImageSource>(
-          context: context,
-          builder: (BuildContext sheetContext) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                ListTile(
-                  leading: const Icon(Icons.photo_library_outlined),
-                  title: const Text(AppStrings.photoGallery),
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(ImageSource.gallery),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.photo_camera_outlined),
-                  title: const Text(AppStrings.photoCamera),
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(ImageSource.camera),
-                ),
-              ],
+      ? await pickFromSheet<ImageSource>(
+          context,
+          const <SheetOption<ImageSource>>[
+            SheetOption<ImageSource>(
+              ImageSource.gallery,
+              AppStrings.photoGallery,
+              icon: Icons.photo_library_outlined,
             ),
-          ),
+            SheetOption<ImageSource>(
+              ImageSource.camera,
+              AppStrings.photoCamera,
+              icon: Icons.photo_camera_outlined,
+            ),
+          ],
         )
       : ImageSource.gallery;
   if (source == null) return null;
@@ -181,7 +159,7 @@ Future<Uint8List?> pickAvatarPhoto(BuildContext context) async {
     // Na web o redimensionamento carrega o arquivo numa <img> e, quando ele
     // não é imagem, falha com uma String ('Error while loading image.').
     debugPrint('[AvatarPicker] image_picker falhou: $e');
-    warn(e is PlatformException
+    messenger.showNotice(e is PlatformException
         ? AppStrings.photoPickError
         : AppStrings.photoNotImage);
     return null;
@@ -189,12 +167,14 @@ Future<Uint8List?> pickAvatarPhoto(BuildContext context) async {
   if (file == null) return null;
 
   if (await file.length() > AvatarImage.maxInputBytes) {
-    warn(AppStrings.photoTooLarge(AvatarImage.maxInputBytes ~/ (1024 * 1024)));
+    messenger.showNotice(
+      AppStrings.photoTooLarge(AvatarImage.maxInputBytes ~/ (1024 * 1024)),
+    );
     return null;
   }
   final Uint8List bytes = await file.readAsBytes();
   if (!AvatarImage.isSupported(bytes)) {
-    warn(AppStrings.photoNotImage);
+    messenger.showNotice(AppStrings.photoNotImage);
     return null;
   }
   if (!context.mounted) return null;
@@ -208,7 +188,7 @@ Future<Uint8List?> pickAvatarPhoto(BuildContext context) async {
   try {
     return await compute(AvatarImage.toJpeg, cropped);
   } on FormatException {
-    warn(AppStrings.photoNotImage);
+    messenger.showNotice(AppStrings.photoNotImage);
     return null;
   }
 }
@@ -233,9 +213,7 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
         Navigator.of(context).pop(croppedImage);
       case CropFailure(:final Object cause):
         debugPrint('[AvatarPicker] recorte falhou: $cause');
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(AppStrings.photoNotImage)),
-        );
+        ScaffoldMessenger.of(context).showNotice(AppStrings.photoNotImage);
         Navigator.of(context).pop();
     }
   }

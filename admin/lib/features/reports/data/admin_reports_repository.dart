@@ -109,26 +109,22 @@ class FirestoreAdminReportsRepository implements AdminReportsRepository {
   CollectionReference<Map<String, dynamic>> get _reports =>
       _firestore.collection('reports');
 
-  @override
-  Future<List<AdminReport>> listOpen() async {
-    final snapshot = await _reports
-        .where('status', isEqualTo: 'open')
-        .orderBy('priority')
-        .orderBy('createdAt')
-        .limit(_pageSize)
-        .get();
+  Future<List<AdminReport>> _read(Query<Map<String, dynamic>> reports) async {
+    final snapshot = await reports.limit(_pageSize).get();
     return snapshot.docs.map((doc) => AdminReport.fromDocument(doc.id, doc.data())).toList();
   }
 
   @override
-  Future<List<AdminReport>> listClosed() async {
-    final snapshot = await _reports
+  Future<List<AdminReport>> listOpen() => _read(
+    _reports.where('status', isEqualTo: 'open').orderBy('priority').orderBy('createdAt'),
+  );
+
+  @override
+  Future<List<AdminReport>> listClosed() => _read(
+    _reports
         .where('status', whereIn: <String>['resolved', 'dismissed'])
-        .orderBy('resolvedAt', descending: true)
-        .limit(_pageSize)
-        .get();
-    return snapshot.docs.map((doc) => AdminReport.fromDocument(doc.id, doc.data())).toList();
-  }
+        .orderBy('resolvedAt', descending: true),
+  );
 
   @override
   Future<void> close(String reportId, {required bool resolved, required String resolution}) {

@@ -1,18 +1,21 @@
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { onCall } from 'firebase-functions/v2/https';
 
-import { administrativeCallableOptions, type AdministrativeCallableRequest } from './admin_auth_read.js';
 import {
-  createFirestoreDeletionOperationsGateway,
-  deleteDocuments,
-  parseDeletionInput,
-  refuseDeletion,
+  administrativeCallableOptions,
   requireAdministrator,
-  runDeletionOperation,
-  type DeletionOperationsGateway,
-} from './admin_deletion.js';
+  type AdministrativeCallableRequest,
+} from './admin_callable.js';
+import { deletionMessages, parseDeletionInput } from './admin_deletion.js';
+import {
+  createFirestoreAdminOperationsGateway,
+  refuseOperation,
+  runAdminOperation,
+  type AdminOperationsGateway,
+} from './admin_operations.js';
 import { participantIdsOf, toStringList } from './event_documents.js';
 import { eventEndedNotificationId } from './event_notifications.js';
+import { deleteDocuments } from './firestore_writes.js';
 
 /** O que a exclusão precisa saber do evento para limpar o que depende dele. */
 export interface DeletableEvent {
@@ -35,20 +38,20 @@ export interface EventDeletionResult {
   readonly completedAt: string;
 }
 
-export function createDeleteEventHandler(events: EventDeletionGateway, operations: DeletionOperationsGateway) {
+export function createDeleteEventHandler(events: EventDeletionGateway, operations: AdminOperationsGateway) {
   return async (request: AdministrativeCallableRequest): Promise<EventDeletionResult> => {
     const input = parseDeletionInput(requireAdministrator(request), request.data, 'deleteEvent', 'eventId');
-    const result = await runDeletionOperation(operations, input, async ({ isNew }) => {
+    const completedAt = await runAdminOperation(operations, input, deletionMessages, async ({ isNew }) => {
       const event = await events.readEvent(input.targetId);
       if (event === null) {
         // Numa repetição, o evento sumido é a tentativa anterior que chegou
         // até o fim sem conseguir registrar o sucesso.
-        if (isNew) refuseDeletion('not-found');
+        if (isNew) refuseOperation('not-found');
         return;
       }
       await events.deleteEvent(input.targetId, event);
     });
-    return { eventId: result.targetId, completedAt: result.completedAt };
+    return { eventId: input.targetId, completedAt };
   };
 }
 
@@ -86,5 +89,5 @@ export function createFirestoreEventDeletionGateway(): EventDeletionGateway {
 }
 
 export const deleteEvent = onCall(administrativeCallableOptions, (request) =>
-  createDeleteEventHandler(createFirestoreEventDeletionGateway(), createFirestoreDeletionOperationsGateway())(request),
+  createDeleteEventHandler(createFirestoreEventDeletionGateway(), createFirestoreAdminOperationsGateway())(request),
 );

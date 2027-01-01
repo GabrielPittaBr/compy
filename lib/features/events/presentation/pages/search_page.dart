@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/event_card.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
 import '../providers/search_providers.dart';
@@ -45,11 +46,11 @@ class SearchPage extends ConsumerWidget {
         ],
       ),
       body: query.trim().length < 2
-          ? const _CenteredHint(AppStrings.searchPrompt)
+          ? const CenteredMessage(AppStrings.searchPrompt)
           : resultsAsync.when(
               data: (events) {
                 if (events.isEmpty) {
-                  return const _CenteredHint(AppStrings.searchNoResults);
+                  return const CenteredMessage(AppStrings.searchNoResults);
                 }
                 return ListView.separated(
                   padding:
@@ -72,27 +73,8 @@ class SearchPage extends ConsumerWidget {
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => _CenteredHint('Erro na busca: $e'),
+              error: (e, _) => CenteredMessage('Erro na busca: $e'),
             ),
-    );
-  }
-}
-
-class _CenteredHint extends StatelessWidget {
-  const _CenteredHint(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.onSurfaceMuted),
-        ),
-      ),
     );
   }
 }

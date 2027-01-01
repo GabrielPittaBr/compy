@@ -10,10 +10,10 @@ import {
   adminRequest,
   assertHttpsError,
   completedAt,
-  FakeDeletionOperations,
+  FakeAdminOperations,
   operationId,
   reason,
-} from './deletion_fakes.js';
+} from './admin_fakes.js';
 
 const EVENTO = 'evt_1';
 
@@ -50,7 +50,7 @@ const comEvento = () =>
 
 test('exclui o evento com o que depende dele e registra quem, o quê e por quê', async () => {
   const eventos = comEvento();
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
 
   const resultado = await createDeleteEventHandler(eventos, operacoes)(
     adminRequest(entrada({ reason: `  ${reason.replace(' ', '   ')} ` })),
@@ -60,7 +60,7 @@ test('exclui o evento com o que depende dele e registra quem, o quê e por quê'
   assert.deepEqual(eventos.excluidos, [
     { eventId: EVENTO, event: { participantIds: ['uid_criador', 'uid_a'], ratedBy: ['uid_a'] } },
   ]);
-  const registro = operacoes.operations.get(operationId);
+  const registro = operacoes.registro();
   assert.equal(registro?.status, 'succeeded');
   assert.equal(registro?.action, 'deleteEvent');
   assert.equal(registro?.adminUid, 'admin-uid');
@@ -70,7 +70,7 @@ test('exclui o evento com o que depende dele e registra quem, o quê e por quê'
 
 test('rejeita quem não é Administrador e payload fora do contrato', async () => {
   const eventos = comEvento();
-  const handler = createDeleteEventHandler(eventos, new FakeDeletionOperations());
+  const handler = createDeleteEventHandler(eventos, new FakeAdminOperations());
 
   await assertHttpsError(handler({ data: entrada() }), 'unauthenticated');
   await assertHttpsError(handler({ data: entrada(), auth: { uid: 'u', token: {} } }), 'permission-denied');
@@ -84,17 +84,17 @@ test('rejeita quem não é Administrador e payload fora do contrato', async () =
 });
 
 test('evento inexistente vira falha registrada, e a repetição devolve a mesma falha', async () => {
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
   const handler = createDeleteEventHandler(new EventosFalsos(), operacoes);
 
   await assertHttpsError(handler(adminRequest(entrada())), 'not-found', { operationStatus: 'failed' });
-  assert.equal(operacoes.operations.get(operationId)?.failureCode, 'not-found');
+  assert.equal(operacoes.registro()?.failureCode, 'not-found');
   await assertHttpsError(handler(adminRequest(entrada())), 'not-found', { operationStatus: 'failed' });
 });
 
 test('repetir uma exclusão concluída devolve o resultado sem excluir de novo', async () => {
   const eventos = comEvento();
-  const handler = createDeleteEventHandler(eventos, new FakeDeletionOperations());
+  const handler = createDeleteEventHandler(eventos, new FakeAdminOperations());
 
   const primeira = await handler(adminRequest(entrada()));
   const segunda = await handler(adminRequest(entrada()));
@@ -104,7 +104,7 @@ test('repetir uma exclusão concluída devolve o resultado sem excluir de novo',
 });
 
 test('o mesmo operationId com outro motivo é recusado', async () => {
-  const handler = createDeleteEventHandler(comEvento(), new FakeDeletionOperations());
+  const handler = createDeleteEventHandler(comEvento(), new FakeAdminOperations());
 
   await handler(adminRequest(entrada()));
   await assertHttpsError(
@@ -116,11 +116,11 @@ test('o mesmo operationId com outro motivo é recusado', async () => {
 test('falha no meio deixa a operação pending, e a repetição termina a exclusão', async () => {
   const eventos = comEvento();
   eventos.falhasRestantes = 1;
-  const operacoes = new FakeDeletionOperations();
+  const operacoes = new FakeAdminOperations();
   const handler = createDeleteEventHandler(eventos, operacoes);
 
   await assertHttpsError(handler(adminRequest(entrada())), 'internal', { operationStatus: 'pending' });
-  assert.equal(operacoes.operations.get(operationId)?.status, 'pending');
+  assert.equal(operacoes.registro()?.status, 'pending');
   assert.ok(eventos.eventos.has(EVENTO));
 
   const resultado = await handler(adminRequest(entrada()));
@@ -129,8 +129,8 @@ test('falha no meio deixa a operação pending, e a repetição termina a exclus
 });
 
 test('pending com o evento já apagado conclui sem acusar evento inexistente', async () => {
-  const operacoes = new FakeDeletionOperations();
-  operacoes.seed({
+  const operacoes = new FakeAdminOperations();
+  operacoes.gravar({
     operationId,
     adminUid: 'admin-uid',
     action: 'deleteEvent',
@@ -143,6 +143,6 @@ test('pending com o evento já apagado conclui sem acusar evento inexistente', a
   const resultado = await createDeleteEventHandler(eventos, operacoes)(adminRequest(entrada()));
 
   assert.equal(resultado.eventId, EVENTO);
-  assert.equal(operacoes.operations.get(operationId)?.status, 'succeeded');
+  assert.equal(operacoes.registro()?.status, 'succeeded');
   assert.deepEqual(eventos.excluidos, []);
 });

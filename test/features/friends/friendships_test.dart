@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mvp_compy/features/chat/presentation/providers/chat_providers.dart';
+import 'package:mvp_compy/features/profile/presentation/providers/profile_providers.dart';
 import 'package:mvp_compy/features/friends/data/datasources/friendships_remote_datasource.dart';
 import 'package:mvp_compy/features/friends/data/datasources/in_memory_friendships.dart';
 import 'package:mvp_compy/features/friends/data/repositories/friendships_repository_impl.dart';

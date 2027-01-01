@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
 import '../models/event.dart';
 import '../models/event_status.dart';
+import 'app_network_image.dart';
 import 'event_status_chip.dart';
 import 'event_skill_level_chip.dart';
 import 'event_schedule_sheet.dart';
@@ -137,23 +137,12 @@ class EventCard extends StatelessWidget {
                     const SizedBox(width: 12),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: CachedNetworkImage(
-                        imageUrl: event.bannerUrl,
+                      child: AppNetworkImage(
+                        url: event.bannerUrl,
                         width: 88,
                         height: 72,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(
-                          width: 88,
-                          height: 72,
-                          color: AppColors.surfaceMuted,
-                        ),
-                        errorWidget: (_, __, ___) => Container(
-                          width: 88,
-                          height: 72,
-                          color: AppColors.surfaceMuted,
-                          child:
-                              Icon(event.sport.icon, color: event.sport.color),
-                        ),
+                        fallback:
+                            Icon(event.sport.icon, color: event.sport.color),
                       ),
                     ),
                   ],

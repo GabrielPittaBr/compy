@@ -25,13 +25,7 @@ class NotificationsRemoteDataSource {
             ]);
   }
 
-  Future<void> markRead(String uid, String notificationId) {
-    return _of(uid)
-        .doc(notificationId)
-        .update(<String, Object?>{'readAt': FieldValue.serverTimestamp()});
-  }
-
-  Future<void> markAllRead(String uid, Iterable<String> notificationIds) {
+  Future<void> markRead(String uid, Iterable<String> notificationIds) {
     final batch = _firestore.batch();
     for (final id in notificationIds) {
       batch.update(

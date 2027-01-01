@@ -27,6 +27,12 @@ está satisfeito. A decisão vive em `authRedirect()` — função pura, separad
 loop. `test/core/routes/auth_redirect_test.dart` percorre cada estado a partir
 de cada rota e prova que todo caminho estabiliza.
 
+**Quem já terminou o cadastro entra sem esperar a rede.** O app abre com a cópia
+de `users/{uid}` e do aceite que o Firestore guarda no aparelho, e a leitura do
+servidor vem por trás e corrige se algo mudou. A cópia só serve para confirmar um
+cadastro completo: "não tem username" ou "não aceitou os Termos" continua sendo o
+servidor que diz, e é aí que a splash espera (ou mostra o erro, sem internet).
+
 **Concluir o onboarding é ter passado pela tela, não ter escolhido algo.** Quem
 pula grava lista vazia em `users/{uid}.favoriteSports`, e é o campo existir que
 conta. Se o sinal exigisse ao menos um esporte, o "pular" viraria um loop.

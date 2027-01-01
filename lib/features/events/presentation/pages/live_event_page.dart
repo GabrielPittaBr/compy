@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../../../chat/domain/entities/conversation_not_allowed_exception.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/providers/clock_providers.dart';
 import '../../../../core/routes/app_router.dart';
@@ -12,10 +11,13 @@ import '../../../../core/utils/duration_format.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_status.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/centered_message.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
 import '../../../../shared/widgets/event_info_row.dart';
 import '../../../../shared/widgets/primary_button.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
+import '../../../chat/presentation/open_conversation.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/repositories/events_repository.dart';
 import '../providers/events_providers.dart';
@@ -42,31 +44,19 @@ class LiveEventPage extends ConsumerStatefulWidget {
   ConsumerState<LiveEventPage> createState() => _LiveEventPageState();
 }
 
-class _LiveEventPageState extends ConsumerState<LiveEventPage> {
-  bool _opening = false;
+class _LiveEventPageState extends ConsumerState<LiveEventPage>
+    with OpensConversation {
   bool _leaving = false;
   bool _ending = false;
 
   Future<void> _confirmAndEnd(Event event) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(AppStrings.eventEndConfirmTitle),
-        content: const Text(AppStrings.eventEndConfirmBody),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(AppStrings.commonCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text(AppStrings.eventEndConfirm),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: AppStrings.eventEndConfirmTitle,
+      body: AppStrings.eventEndConfirmBody,
+      confirm: AppStrings.eventEndConfirm,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _ending = true);
     final messenger = ScaffoldMessenger.of(context);
@@ -78,42 +68,11 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
       invalidateEventLists(ref);
       context.push(AppRoutes.eventRatingPath(event.id));
     } on EventAlreadyEndedException {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventAlreadyEndedError)),
-      );
+      messenger.showNotice(AppStrings.eventAlreadyEndedError);
     } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventEndError)),
-      );
+      messenger.showNotice(AppStrings.eventEndError);
     } finally {
       if (mounted) setState(() => _ending = false);
-    }
-  }
-
-  /// Mesmo fluxo da "Nova conversa" do chat, com a trava contra toque
-  /// repetido: o id determinístico evita a conversa duplicada, mas não a
-  /// navegação em dobro.
-  Future<void> _openConversation(UserSummary peer) async {
-    if (_opening) return;
-    setState(() => _opening = true);
-    try {
-      final me = await ref.read(currentUserSummaryProvider.future);
-      final conversationId =
-          await ref.read(openConversationProvider).call(me: me, peer: peer);
-      ref.invalidate(paginatedConversationsProvider);
-      ref.invalidate(conversationProvider(conversationId));
-      if (!mounted) return;
-      context.go('${AppRoutes.chat}/$conversationId');
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _opening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error is ConversationNotAllowedException
-              ? AppStrings.chatNotAllowed
-              : AppStrings.chatOpenConversationError),
-        ),
-      );
     }
   }
 
@@ -126,35 +85,37 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
         if (mounted) context.go(AppRoutes.eventDetailPath(widget.eventId));
       });
     }
-    return const _LoadingScaffold();
+    return const _StatusScaffold();
   }
 
   @override
   Widget build(BuildContext context) {
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
-    final me = ref.watch(currentUserSummaryProvider).valueOrNull;
+    final uid = ref.watch(currentUserIdProvider);
     final event = eventAsync.valueOrNull;
 
     if (eventAsync.hasError) {
-      return _MessageScaffold(text: 'Erro: ${eventAsync.error}');
+      return _StatusScaffold(
+        CenteredMessage(AppStrings.unexpectedError(eventAsync.error!)),
+      );
     }
     if (event == null && eventAsync.hasValue) {
-      return const _MessageScaffold(text: AppStrings.eventNotFound);
+      return const _StatusScaffold(CenteredMessage(AppStrings.eventNotFound));
     }
-    if (event == null || me == null) return const _LoadingScaffold();
+    if (event == null || uid == null) return const _StatusScaffold();
 
     final isMember =
-        event.creator.id == me.id || event.participantIds.contains(me.id);
+        event.creator.id == uid || event.participantIds.contains(uid);
     return EventStatusBuilder(
       event: event,
       builder: (context, status) {
         if (!isMember || status == EventStatus.scheduled) return _leave();
         return _LiveScaffold(
           event: event,
-          me: me,
+          uid: uid,
           status: status,
-          opening: _opening,
-          onMessage: _openConversation,
+          opening: openingConversation,
+          onMessage: (peer) => openConversation(peer, inChatTab: true),
           ending: _ending,
           onEnd: () => _confirmAndEnd(event),
           onDelete: () => confirmAndDeleteOwnEvent(context, ref, event),
@@ -167,7 +128,7 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
 class _LiveScaffold extends StatelessWidget {
   const _LiveScaffold({
     required this.event,
-    required this.me,
+    required this.uid,
     required this.status,
     required this.opening,
     required this.onMessage,
@@ -177,7 +138,7 @@ class _LiveScaffold extends StatelessWidget {
   });
 
   final Event event;
-  final UserSummary me;
+  final String uid;
   final EventStatus status;
   final bool opening;
   final ValueChanged<UserSummary> onMessage;
@@ -187,7 +148,7 @@ class _LiveScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isCreator = event.creator.id == me.id;
+    final isCreator = event.creator.id == uid;
     final ended = status == EventStatus.ended;
     return Scaffold(
       appBar: AppBar(
@@ -212,7 +173,7 @@ class _LiveScaffold extends StatelessWidget {
         children: <Widget>[
           if (ended && !isCreator) ...<Widget>[
             _EndedBanner(
-              onRate: event.hasRated(me.id)
+              onRate: event.hasRated(uid)
                   ? null
                   : () => context.push(AppRoutes.eventRatingPath(event.id)),
             ),
@@ -269,7 +230,7 @@ class _LiveScaffold extends StatelessWidget {
           ParticipantsAvatars(
             participants: event.participants,
             organizer: event.creator,
-            meId: me.id,
+            meId: uid,
             onMessage: opening ? null : onMessage,
           ),
         ],
@@ -315,8 +276,7 @@ class _Schedule extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final now =
-        ref.watch(nowProvider).valueOrNull ?? ref.watch(clockProvider)();
+    final now = ref.watch(currentTimeProvider);
     final progress = LiveProgress.of(event, now);
     final time = DateFormat('HH:mm');
 
@@ -510,23 +470,18 @@ class _PlaceCard extends StatelessWidget {
   }
 }
 
-class _LoadingScaffold extends StatelessWidget {
-  const _LoadingScaffold();
+/// A mesma barra da tela ao vivo enquanto não há evento para mostrar:
+/// carregando (sem [body]), falha ou "não encontrado".
+class _StatusScaffold extends StatelessWidget {
+  const _StatusScaffold([
+    this.body = const Center(child: CircularProgressIndicator()),
+  ]);
+
+  final Widget body;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text(AppStrings.eventLiveTitle)),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-}
-
-class _MessageScaffold extends StatelessWidget {
-  const _MessageScaffold({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text(AppStrings.eventLiveTitle)),
-        body: Center(child: Text(text)),
+        body: body,
       );
 }

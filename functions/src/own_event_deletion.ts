@@ -1,12 +1,15 @@
-import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
+import { getFirestore, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { eventCancelledNotificationId } from './account_cleanup.js';
-import { requireTargetId } from './admin_deletion.js';
+import { invalid, requireDocumentId, requireOnlyKeys, requirePlainObject } from './callable_input.js';
 import { administrativeFunctionsRegion } from './config.js';
 import { creatorIdOf } from './event_documents.js';
 import { deletableEventOf, eventCleanupReferences, type DeletableEvent } from './event_deletion.js';
-import { notificationExpiresAt } from './retention.js';
+import {
+  eventCancelledNotification,
+  eventCancelledNotificationId,
+  type EventCancelledNotice,
+} from './event_notifications.js';
 
 /**
  * Exclusão pelo Organizador (#37): quem criou o evento o apaga enquanto ele
@@ -35,14 +38,6 @@ export interface OwnDeletableEvent extends DeletableEvent {
   readonly sport: string;
 }
 
-export interface EventCancelledNotice {
-  readonly eventId: string;
-  readonly eventTitle: string;
-  readonly sport: string;
-  readonly creatorId: string;
-  readonly reason: string | null;
-}
-
 /** Operações de uma transação: a leitura antes das escritas. */
 export interface OwnEventDeletionTransaction {
   readEvent(eventId: string): Promise<OwnDeletableEvent | null>;
@@ -65,18 +60,11 @@ export interface OwnEventDeletionResult {
   readonly notified: number;
 }
 
-function invalid(message: string): never {
-  throw new HttpsError('invalid-argument', message);
-}
-
 /** Payload `{eventId, reason?}`, sem campos extras. */
 export function parseOwnEventDeletionInput(data: unknown): OwnEventDeletionInput {
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) invalid('O payload deve ser um objeto.');
-  const payload = data as Record<string, unknown>;
-  if (Object.keys(payload).some((key) => key !== 'eventId' && key !== 'reason')) {
-    invalid('O payload contém campos não permitidos.');
-  }
-  const eventId = requireTargetId(payload.eventId);
+  const payload = requirePlainObject(data);
+  requireOnlyKeys(payload, ['eventId', 'reason']);
+  const eventId = requireDocumentId(payload.eventId);
   const { reason } = payload;
   if (reason === undefined || reason === null) return { eventId, reason: null };
   if (typeof reason !== 'string') invalid('O motivo deve ser texto.');
@@ -149,26 +137,11 @@ export function createFirestoreOwnEventDeletionGateway(): OwnEventDeletionGatewa
             const data = (await transaction.get(firestore.collection('events').doc(eventId))).data();
             return data === undefined ? null : ownDeletableEventOf(data);
           },
-          // Os campos seguem o aviso da exclusão de conta (account_cleanup.ts);
-          // `cancelledBy` é o que separa os dois textos no app.
           notifyCancelled: (uid, notice) => {
             transaction.set(
               firestore.collection('users').doc(uid).collection('notifications')
                 .doc(eventCancelledNotificationId(notice.eventId)),
-              {
-                type: 'eventCancelled',
-                eventId: notice.eventId,
-                eventTitle: notice.eventTitle,
-                sport: notice.sport,
-                creatorId: notice.creatorId,
-                endedAutomatically: false,
-                cancelledBy: 'organizer',
-                ...(notice.reason === null ? {} : { reason: notice.reason }),
-                createdAt: Timestamp.now(),
-                readAt: null,
-                completedAt: null,
-                expiresAt: notificationExpiresAt(),
-              },
+              eventCancelledNotification(notice, 'organizer'),
             );
           },
           deleteEvent: (eventId, event) => {

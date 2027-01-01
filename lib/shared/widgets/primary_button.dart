@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
 
 /// Botão principal (azul, arredondado e largo) usado nos CTAs do app.
@@ -8,6 +9,7 @@ class PrimaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.busy = false,
     super.key,
   });
 
@@ -15,12 +17,15 @@ class PrimaryButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final IconData? icon;
 
+  /// Ação em andamento: o botão desliga e mostra "Aguarde...".
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: double.infinity,
       child: FilledButton(
-        onPressed: onPressed,
+        onPressed: busy ? null : onPressed,
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.primary.withOpacity(0.85),
           disabledBackgroundColor: AppColors.outline,
@@ -32,7 +37,7 @@ class PrimaryButton extends StatelessWidget {
               Icon(icon, size: 18),
               const SizedBox(width: 8),
             ],
-            Text(label),
+            Text(busy ? AppStrings.authLoading : label),
           ],
         ),
       ),

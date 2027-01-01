@@ -6,23 +6,11 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_sheet.dart';
 import '../../../../shared/widgets/pill_tag.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/user_avatar.dart';
-import '../../../profile/presentation/providers/profile_providers.dart';
-
-/// O evento mantém seu snapshot; só a apresentação acompanha users/{uid}.
-UserSummary _shownUser(WidgetRef ref, UserSummary snapshot) {
-  final current = ref.watch(publicUserSummaryProvider(snapshot.id));
-  if (current.hasValue && current.valueOrNull == null) {
-    return UserSummary(
-      id: snapshot.id,
-      name: snapshot.name,
-      handle: snapshot.handle,
-      avatarUrl: '',
-    );
-  }
-  return current.valueOrNull ?? snapshot;
-}
+import '../../../profile/presentation/shown_user.dart';
 
 /// Prévia compacta. Só o organizador e até três avatares têm listeners aqui.
 class ParticipantsAvatars extends ConsumerWidget {
@@ -50,7 +38,7 @@ class ParticipantsAvatars extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final people = _ordered;
-    final shownOrganizer = _shownUser(ref, organizer);
+    final shownOrganizer = watchShownUser(ref, organizer);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -61,7 +49,7 @@ class ParticipantsAvatars extends ConsumerWidget {
                 AppStrings.eventParticipants,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                style: SectionTitle.textStyle,
               ),
             ),
             const SizedBox(width: 8),
@@ -129,11 +117,8 @@ class ParticipantsAvatars extends ConsumerWidget {
   }
 
   void _showAll(BuildContext pageContext, List<UserSummary> people) {
-    showModalBottomSheet<void>(
-      context: pageContext,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: AppColors.surface,
+    showAppSheet<void>(
+      pageContext,
       builder: (sheetContext) => SafeArea(
         top: false,
         child: FractionallySizedBox(
@@ -208,7 +193,7 @@ class _PreviewAvatar extends ConsumerWidget {
         padding: const EdgeInsets.all(2),
         decoration: const BoxDecoration(
             color: AppColors.surface, shape: BoxShape.circle),
-        child: UserAvatar(user: _shownUser(ref, person), radius: 20),
+        child: UserAvatar(user: watchShownUser(ref, person), radius: 20),
       );
 }
 
@@ -231,7 +216,7 @@ class _ParticipantRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final person = _shownUser(ref, snapshot);
+    final person = watchShownUser(ref, snapshot);
     return InkWell(
       key: Key('participant-row-${person.id}'),
       onTap: onProfile,

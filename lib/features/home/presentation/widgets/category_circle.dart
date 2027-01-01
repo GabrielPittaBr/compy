@@ -1,8 +1,8 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_network_image.dart';
 import '../../domain/entities/sport_category.dart';
 
 /// Diâmetro compartilhado pelos itens do carrossel — as categorias e o
@@ -28,19 +28,13 @@ class CategoryCircle extends StatelessWidget {
       child: Column(
         children: <Widget>[
           ClipOval(
-            child: CachedNetworkImage(
-              imageUrl: category.imageUrl,
+            child: AppNetworkImage(
+              url: category.imageUrl,
               width: _circleSize,
               height: _circleSize,
-              fit: BoxFit.cover,
-              placeholder: (_, __) => Container(
-                width: 72,
-                height: 72,
-                color: AppColors.surfaceMuted,
-              ),
-              errorWidget: (_, __, ___) => Container(
-                width: 72,
-                height: 72,
+              fallback: Container(
+                width: _circleSize,
+                height: _circleSize,
                 color: category.sport.color.withValues(alpha: 0.15),
                 child: Icon(category.sport.icon, color: category.sport.color),
               ),

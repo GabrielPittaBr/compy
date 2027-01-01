@@ -7,6 +7,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/firebase_errors.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../domain/entities/conversation.dart';
 import '../../domain/entities/place_cannot_be_shared_exception.dart';
 import '../providers/chat_providers.dart';
@@ -62,9 +63,7 @@ class _SharePlaceSheetState extends ConsumerState<SharePlaceSheet> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _sending = false);
-      messenger.showSnackBar(
-        SnackBar(content: Text(_errorMessage(error))),
-      );
+      messenger.showNotice(_errorMessage(error));
     }
   }
 

@@ -135,3 +135,18 @@ test('encerra vários vencidos na mesma execução', async () => {
   assert.equal(await rodar(gateway), 2);
   assert.deepEqual(gateway.tentativas, ['b', 'a']);
 });
+
+test('um evento com falha não segura o encerramento dos outros', async () => {
+  const gateway = new GatewayFalso([
+    { id: 'com_falha', endsAt: antesDeAgora(minutos(300)) },
+    { id: 'depois', endsAt: antesDeAgora(minutos(90)) },
+  ]);
+  const encerrar = gateway.endIfStillOpen.bind(gateway);
+  gateway.endIfStillOpen = async (id, endedAt) => {
+    if (id === 'com_falha') throw new Error('unavailable');
+    return encerrar(id, endedAt);
+  };
+
+  await assert.rejects(rodar(gateway), /unavailable/);
+  assert.ok(gateway.eventos.find((e) => e.id === 'depois')!.endedAt);
+});

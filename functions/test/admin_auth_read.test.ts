@@ -3,13 +3,12 @@ import test from 'node:test';
 
 import { HttpsError } from 'firebase-functions/v2/https';
 
+import { administrativeCallableOptions, type AdministrativeCallableRequest } from '../src/admin_callable.js';
 import {
-  administrativeCallableOptions,
   createGetAdminUserAuthDetailsHandler,
   createGetAdminUsersAuthStatusHandler,
   type AdministrativeAuthGateway,
   type AdministrativeAuthUser,
-  type AdministrativeCallableRequest,
 } from '../src/admin_auth_read.js';
 
 const adminRequest = (data: unknown): AdministrativeCallableRequest => ({

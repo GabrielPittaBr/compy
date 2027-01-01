@@ -22,3 +22,10 @@ Stream<DateTime> _ticks(DateTime Function() clock) async* {
   yield clock();
   yield* Stream<DateTime>.periodic(kNowRefreshInterval, (_) => clock());
 }
+
+/// O "agora" para desenhar: o último tique de [nowProvider] ou, antes do
+/// primeiro, a hora do [clockProvider].
+final currentTimeProvider = Provider<DateTime>(
+  (ref) =>
+      ref.watch(nowProvider).valueOrNull ?? ref.watch(clockProvider)(),
+);

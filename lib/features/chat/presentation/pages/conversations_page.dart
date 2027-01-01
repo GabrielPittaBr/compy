@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/action_button.dart';
+import '../../../../shared/widgets/empty_state.dart';
+import '../../../../shared/widgets/load_more.dart';
 import '../providers/chat_providers.dart';
 import '../widgets/conversation_tile.dart';
 
@@ -53,17 +56,12 @@ class ConversationsPage extends ConsumerWidget {
 
           return RefreshIndicator(
             onRefresh: () => ref.refresh(paginatedConversationsProvider.future),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                // Próxima página quando faltam ~200px para o fim.
-                if (!ref
-                        .read(paginatedConversationsProvider.notifier)
-                        .loadMoreFailed &&
-                    notification.metrics.pixels >=
-                    notification.metrics.maxScrollExtent - 200) {
-                  ref.read(paginatedConversationsProvider.notifier).loadMore();
-                }
-                return false;
+            child: LoadMoreOnScroll(
+              // Depois de uma falha, quem pede de novo é o botão do rodapé.
+              onLoadMore: () {
+                final controller =
+                    ref.read(paginatedConversationsProvider.notifier);
+                if (!controller.loadMoreFailed) controller.loadMore();
               },
               child: ListView.separated(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -74,33 +72,13 @@ class ConversationsPage extends ConsumerWidget {
                     const Divider(height: 1, indent: 88, endIndent: 20),
                 itemBuilder: (context, i) {
                   if (i == conversations.length) {
-                    if (ref
-                        .read(paginatedConversationsProvider.notifier)
-                        .loadMoreFailed) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Column(
-                          children: <Widget>[
-                            const Text(AppStrings.chatLoadMoreError),
-                            TextButton(
-                              onPressed: () => ref
-                                  .read(paginatedConversationsProvider.notifier)
-                                  .loadMore(),
-                              child: const Text(AppStrings.commonRetry),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Center(
-                        child: SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
+                    final controller =
+                        ref.read(paginatedConversationsProvider.notifier);
+                    return LoadMoreFooter(
+                      error: controller.loadMoreFailed
+                          ? AppStrings.chatLoadMoreError
+                          : null,
+                      onRetry: controller.loadMore,
                     );
                   }
                   final c = conversations[i];
@@ -114,8 +92,16 @@ class ConversationsPage extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => _ConversationsError(
-          onRetry: () => ref.invalidate(paginatedConversationsProvider),
+        error: (_, __) => EmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: AppStrings.chatLoadErrorTitle,
+          hint: AppStrings.chatLoadErrorHint,
+          action: ActionButton(
+            label: AppStrings.commonRetry,
+            icon: Icons.refresh_rounded,
+            tone: ActionTone.outlined,
+            onPressed: () => ref.invalidate(paginatedConversationsProvider),
+          ),
         ),
       ),
     );
@@ -222,46 +208,6 @@ class _EmptyIllustration extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      );
-}
-
-class _ConversationsError extends StatelessWidget {
-  const _ConversationsError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              const Icon(
-                Icons.wifi_off_rounded,
-                size: 42,
-                color: AppColors.onSurfaceMuted,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                AppStrings.chatLoadErrorTitle,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                AppStrings.chatLoadErrorHint,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.onSurfaceMuted),
-              ),
-              const SizedBox(height: 20),
-              OutlinedButton(
-                onPressed: onRetry,
-                child: const Text(AppStrings.commonRetry),
-              ),
-            ],
-          ),
         ),
       );
 }

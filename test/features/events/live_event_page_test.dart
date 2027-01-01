@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mvp_compy/core/constants/app_strings.dart';
 import 'package:mvp_compy/core/providers/clock_providers.dart';
+import 'package:mvp_compy/features/chat/domain/repositories/chat_repository.dart';
+import 'package:mvp_compy/features/chat/domain/usecases/open_conversation.dart';
+import 'package:mvp_compy/features/chat/presentation/providers/chat_providers.dart';
 import 'package:mvp_compy/features/events/domain/repositories/events_repository.dart';
 import 'package:mvp_compy/features/events/presentation/pages/live_event_page.dart';
 import 'package:mvp_compy/features/events/presentation/providers/events_providers.dart';
@@ -118,6 +121,7 @@ Future<void> _abrir(
     overrides: <Override>[
       clockProvider.overrideWithValue(() => _agora),
       nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+      currentUserIdProvider.overrideWithValue(quem.id),
       currentUserSummaryProvider.overrideWith((ref) async => quem),
       eventsRepositoryProvider.overrideWithValue(repositorio ?? _Repositorio()),
     ],
@@ -131,6 +135,22 @@ Future<void> _abrir(
     ),
   ));
   await tester.pumpAndSettle();
+}
+
+class _Conversas implements ChatRepository {
+  final List<String> abertas = <String>[];
+
+  @override
+  Future<String> openConversationWith({
+    required UserSummary me,
+    required UserSummary peer,
+  }) async {
+    abertas.add(peer.id);
+    return 'conversa';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Finder _mensagemPara(UserSummary pessoa) =>
@@ -330,5 +350,70 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets(
+      'a mensagem volta a funcionar para quem abre a conversa e retorna '
+      'à aba Eventos', (tester) async {
+    final conversas = _Conversas();
+    late StatefulNavigationShell abas;
+    final router = GoRouter(
+      initialLocation: '/events',
+      routes: <RouteBase>[
+        StatefulShellRoute.indexedStack(
+          builder: (_, __, shell) => abas = shell,
+          branches: <StatefulShellBranch>[
+            StatefulShellBranch(routes: <RouteBase>[
+              GoRoute(
+                path: '/events',
+                builder: (_, __) =>
+                    const LiveEventPage(eventId: 'evt_ao_vivo'),
+              ),
+            ]),
+            StatefulShellBranch(routes: <RouteBase>[
+              GoRoute(
+                path: '/chat',
+                builder: (_, __) => const Scaffold(body: Text('conversas')),
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: ':id',
+                    builder: (_, __) => const Scaffold(body: Text('sala')),
+                  ),
+                ],
+              ),
+            ]),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.binding.setSurfaceSize(const Size(420, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(ProviderScope(
+      overrides: <Override>[
+        clockProvider.overrideWithValue(() => _agora),
+        nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+        currentUserIdProvider.overrideWithValue(_participante.id),
+        currentUserSummaryProvider.overrideWith((ref) async => _participante),
+        eventsRepositoryProvider.overrideWithValue(_Repositorio()),
+        openConversationProvider.overrideWithValue(OpenConversation(conversas)),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    final carregando = find.byWidgetPredicate(
+        (w) => w is LinearProgressIndicator && w.value == null);
+    for (var vez = 1; vez <= 2; vez++) {
+      await tester.tap(find.text(AppStrings.eventLiveTalkToOrganizer));
+      await tester.pumpAndSettle();
+      expect(conversas.abertas, hasLength(vez));
+      expect(find.text('sala'), findsOneWidget);
+
+      abas.goBranch(0);
+      // `pump`, e não `pumpAndSettle`: a barra presa animaria para sempre.
+      await tester.pump(const Duration(seconds: 1));
+      expect(carregando, findsNothing);
+    }
   });
 }

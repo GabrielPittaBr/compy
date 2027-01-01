@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_strings.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../domain/entities/report.dart';
 import '../providers/safety_providers.dart';
 import 'report_sheet.dart';
@@ -18,36 +19,22 @@ Future<void> toggleBlock(
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
   final bool blocked = ref.read(isBlockedProvider(uid));
   if (!blocked) {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(AppStrings.blockConfirmTitle(name)),
-        content: const Text(AppStrings.blockConfirmBody),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(AppStrings.commonCancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(AppStrings.blockUser, style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
+    final bool confirmed = await confirmAction(
+      context,
+      title: AppStrings.blockConfirmTitle(name),
+      body: AppStrings.blockConfirmBody,
+      confirm: AppStrings.blockUser,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
   }
   final bool ok = await ref.read(safetyActionsProvider).setBlocked(uid, blocked: !blocked);
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(!ok
-          ? AppStrings.blockError
-          : blocked
-              ? AppStrings.unblockDone
-              : AppStrings.blockDone),
-      backgroundColor: ok ? null : AppColors.error,
-    ),
-  );
+  if (ok) {
+    messenger.showNotice(
+      blocked ? AppStrings.unblockDone : AppStrings.blockDone,
+    );
+  } else {
+    messenger.showError(AppStrings.blockError);
+  }
 }
 
 enum _SafetyAction { report, block }

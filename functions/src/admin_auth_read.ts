@@ -1,7 +1,14 @@
 import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { administrativeFunctionsRegion } from './config.js';
+import {
+  administrativeCallableOptions,
+  requireAdministrator,
+  requireUid,
+  type AdministrativeCallableRequest,
+} from './admin_callable.js';
+import { requireOnlyKeys, requirePlainObject } from './callable_input.js';
+import { isAccountNotFound } from './sdk_errors.js';
 
 /**
  * Narrow representation of an Auth account used by the read-only administrative
@@ -24,14 +31,6 @@ export interface AdministrativeAuthGateway {
   getUsers(uids: readonly string[]): Promise<readonly AdministrativeAuthUser[]>;
 }
 
-export interface AdministrativeCallableRequest {
-  data: unknown;
-  auth?: {
-    uid: string;
-    token: Record<string, unknown>;
-  };
-}
-
 export interface AdminUserAuthDetails {
   uid: string;
   email: string | null;
@@ -49,46 +48,7 @@ export interface AdminUsersAuthStatus {
   }>;
 }
 
-const maxFirebaseAuthUidLength = 128;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-
-/** The production deployment must reject invalid App Check attestations. */
-export const administrativeCallableOptions = {
-  region: administrativeFunctionsRegion,
-  enforceAppCheck: true,
-} as const;
-
-function requireAdministrator(request: AdministrativeCallableRequest): void {
-  if (request.auth === undefined) {
-    throw new HttpsError('unauthenticated', 'É necessário autenticar-se para acessar esta operação.');
-  }
-
-  if (request.auth.token.admin !== true) {
-    throw new HttpsError('permission-denied', 'Esta operação exige uma conta administrativa.');
-  }
-}
-
-function requirePlainObject(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new HttpsError('invalid-argument', 'O payload deve ser um objeto JSON.');
-  }
-
-  return value as Record<string, unknown>;
-}
-
-function requireOnlyKeys(value: Record<string, unknown>, allowedKeys: readonly string[]): void {
-  if (Object.keys(value).some((key) => !allowedKeys.includes(key))) {
-    throw new HttpsError('invalid-argument', 'O payload contém campos não permitidos.');
-  }
-}
-
-function requireUid(value: unknown): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > maxFirebaseAuthUidLength || value.trim() !== value) {
-    throw new HttpsError('invalid-argument', 'O UID informado é inválido.');
-  }
-
-  return value;
-}
 
 function requireEmail(value: unknown): string {
   if (typeof value !== 'string') {
@@ -136,7 +96,7 @@ function createFirebaseAdminAuthGateway(): AdministrativeAuthGateway {
 }
 
 function throwSafeAuthLookupError(error: unknown): never {
-  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'auth/user-not-found') {
+  if (isAccountNotFound(error)) {
     throw new HttpsError('not-found', 'A conta de usuário não foi encontrada.');
   }
 

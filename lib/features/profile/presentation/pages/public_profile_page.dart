@@ -3,14 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/centered_message.dart';
+import '../../../../shared/widgets/section_title.dart';
+import '../../../../shared/widgets/sport_chips.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../chat/presentation/open_conversation.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
 import '../../../friends/presentation/widgets/friendship_actions.dart';
 import '../../../safety/presentation/widgets/safety_menu.dart';
-import '../../domain/entities/user_profile.dart';
 import '../providers/profile_providers.dart';
-import '../widgets/favorite_sports_chips.dart';
 import 'profile_page.dart';
 
 class PublicProfilePage extends ConsumerStatefulWidget {
@@ -22,16 +22,8 @@ class PublicProfilePage extends ConsumerStatefulWidget {
   ConsumerState<PublicProfilePage> createState() => _PublicProfilePageState();
 }
 
-class _PublicProfilePageState extends ConsumerState<PublicProfilePage> {
-  bool _opening = false;
-
-  Future<void> _message(UserProfile profile) async {
-    if (_opening) return;
-    setState(() => _opening = true);
-    await pushConversationWith(context, ref, profile.summary);
-    if (mounted) setState(() => _opening = false);
-  }
-
+class _PublicProfilePageState extends ConsumerState<PublicProfilePage>
+    with OpensConversation {
   @override
   Widget build(BuildContext context) {
     // A rota pública para o próprio uid reutiliza a tela proprietária, sem
@@ -55,13 +47,13 @@ class _PublicProfilePageState extends ConsumerState<PublicProfilePage> {
       ),
       body: profile.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => _Notice(
-          text: AppStrings.profilePublicError,
+        error: (_, __) => CenteredMessage(
+          AppStrings.profilePublicError,
           onRetry: () => ref.invalidate(publicProfileProvider(widget.uid)),
         ),
         data: (value) {
           if (value == null) {
-            return const _Notice(text: AppStrings.profilePublicNotFound);
+            return const CenteredMessage(AppStrings.profilePublicNotFound);
           }
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -83,18 +75,15 @@ class _PublicProfilePageState extends ConsumerState<PublicProfilePage> {
               const SizedBox(height: 20),
               FriendshipActions(
                 peerId: value.summary.id,
-                onMessage: () => _message(value),
-                messageLoading: _opening,
+                onMessage: () => openConversation(value.summary),
+                messageLoading: openingConversation,
               ),
               if (value.bio.trim().isNotEmpty) ...<Widget>[
                 const SizedBox(height: 24),
                 Text(value.bio.trim()),
               ],
               const SizedBox(height: 28),
-              const Text(
-                AppStrings.profileFavoriteSports,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
+              const SectionTitle(AppStrings.profileFavoriteSports),
               const SizedBox(height: 12),
               if (value.favoriteSports.isEmpty)
                 const Text(
@@ -102,32 +91,11 @@ class _PublicProfilePageState extends ConsumerState<PublicProfilePage> {
                   style: TextStyle(color: AppColors.onSurfaceMuted),
                 )
               else
-                FavoriteSportsChips(sports: value.favoriteSports),
+                SportChips(value.favoriteSports),
             ],
           );
         },
       ),
     );
   }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.text, this.onRetry});
-  final String text;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(text, textAlign: TextAlign.center),
-            if (onRetry != null)
-              TextButton(
-                onPressed: onRetry,
-                child: const Text(AppStrings.authRetry),
-              ),
-          ],
-        ),
-      );
 }

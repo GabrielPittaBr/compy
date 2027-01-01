@@ -46,6 +46,18 @@ class AuthController extends AsyncNotifier<AuthUser?> {
 
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
+  /// O usuário que o app mostra agora: o do controller, que já tem o que
+  /// acabou de ser gravado, ou o do stream.
+  AuthUser? get _current =>
+      state.valueOrNull ?? ref.read(authStateProvider).valueOrNull;
+
+  /// Toda ação passa por aqui: primeiro carregando, depois o usuário ou o
+  /// erro — que a tela mostra com `showAuthErrors`.
+  Future<void> _run(Future<AuthUser?> Function() action) async {
+    state = const AsyncLoading<AuthUser?>();
+    state = await AsyncValue.guard<AuthUser?>(action);
+  }
+
   /// Junta a data declarada com a faixa etária da Google Play (ECA Digital,
   /// arts. 12–14). Se uma das duas diz menos de 16, para aqui. Se a Play diz
   /// 16 ou 17 e a data diz adulto, a faixa fica gravada e vale a proteção.
@@ -66,8 +78,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
 
   /// Reflete uma edição confirmada no Auth imediatamente na saudação da Home.
   void reflectDisplayName(String name) {
-    final current =
-        state.valueOrNull ?? ref.read(authStateProvider).valueOrNull;
+    final current = _current;
     if (current != null) {
       state = AsyncData<AuthUser?>(current.copyWith(displayName: name));
     }
@@ -77,12 +88,8 @@ class AuthController extends AsyncNotifier<AuthUser?> {
   Future<void> signInWithEmail({
     required String email,
     required String password,
-  }) async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () => _repo.signInWithEmail(email: email, password: password),
-    );
-  }
+  }) =>
+      _run(() => _repo.signInWithEmail(email: email, password: password));
 
   /// Envia o link de redefinição de senha. Não mexe no estado: o login segue
   /// como estava, e a tela mostra o resultado.
@@ -108,27 +115,18 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     required String password,
     required DateTime birthDate,
     Uint8List? photo,
-  }) async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () async => _repo.signUpWithEmail(
-        name: name,
-        username: username,
-        email: email,
-        password: password,
-        consent: await _consentFor(birthDate),
-        photo: photo,
-      ),
-    );
-  }
+  }) =>
+      _run(() async => _repo.signUpWithEmail(
+            name: name,
+            username: username,
+            email: email,
+            password: password,
+            consent: await _consentFor(birthDate),
+            photo: photo,
+          ));
 
   /// Login com Google.
-  Future<void> signInWithGoogle() async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () => _repo.signInWithGoogle(),
-    );
-  }
+  Future<void> signInWithGoogle() => _run(() => _repo.signInWithGoogle());
 
   /// Grava username (fluxo pós-Google para novos usuários), com a foto do
   /// perfil: [photo] escolhida na tela, ou [photoUrl] do Google.
@@ -143,10 +141,8 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     required DateTime birthDate,
     Uint8List? photo,
     String? photoUrl,
-  }) async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () async {
+  }) =>
+      _run(() async {
         final LegalConsentInput consent;
         try {
           consent = await _consentFor(birthDate);
@@ -166,30 +162,22 @@ class AuthController extends AsyncNotifier<AuthUser?> {
         // Retorna o usuário atualizado com hasUsername = true e o aceite. O
         // estado do controller tem prioridade no guard, então é ele que faz o
         // redirecionamento acontecer sem esperar o stream reemitir.
-        final AuthUser? current =
-            state.valueOrNull ?? ref.read(authStateProvider).valueOrNull;
-        return current?.copyWith(
+        return _current?.copyWith(
           hasUsername: true,
           legalVersion: AppLinks.legalVersion,
           birthDate: consent.birthDate,
           adultAt: AgeRules.adultAt(consent.birthDate),
           ageSignalUpper: consent.ageSignalUpper,
         );
-      },
-    );
-  }
+      });
 
   /// Aceite da versão atual dos Termos para quem já tem conta. [birthDate]
   /// só vem quando a conta ainda não tem data registrada (contas anteriores
   /// à LGPD).
-  Future<void> acceptLegalTerms({DateTime? birthDate}) async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () async => _repo.acceptLegalTerms(
-        consent: birthDate == null ? null : await _consentFor(birthDate),
-      ),
-    );
-  }
+  Future<void> acceptLegalTerms({DateTime? birthDate}) =>
+      _run(() async => _repo.acceptLegalTerms(
+            consent: birthDate == null ? null : await _consentFor(birthDate),
+          ));
 
   /// Reflete no estado de auth a escolha de esportes recém-gravada.
   ///
@@ -199,36 +187,24 @@ class AuthController extends AsyncNotifier<AuthUser?> {
   /// onboarding que ele acabou de concluir. É o loop que esta fatia existe
   /// para não criar.
   void markFavoriteSportsChosen() {
-    final AuthUser? current =
-        state.valueOrNull ?? ref.read(authStateProvider).valueOrNull;
+    final AuthUser? current = _current;
     if (current == null || current.hasFavoriteSports) return;
     state = AsyncData<AuthUser?>(current.copyWith(hasFavoriteSports: true));
   }
 
   /// Logout.
-  Future<void> signOut() async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () async {
-        await _repo.signOut();
-        return null;
-      },
-    );
-  }
+  Future<void> signOut() => _runAndLeave(_repo.signOut);
 
   /// Exclusão de conta.
-  ///
-  /// Fecha com `null` como o [signOut]: é isso que faz o guard do router
-  /// levar para `/login` sozinho, sem a tela precisar navegar na mão.
-  Future<void> deleteAccount({String? password}) async {
-    state = const AsyncLoading<AuthUser?>();
-    state = await AsyncValue.guard<AuthUser?>(
-      () async {
-        await _repo.deleteAccount(password: password);
+  Future<void> deleteAccount({String? password}) =>
+      _runAndLeave(() => _repo.deleteAccount(password: password));
+
+  /// Ação que termina sem usuário. Fechar com `null` é o que faz o guard do
+  /// router levar para `/login` sozinho, sem a tela precisar navegar na mão.
+  Future<void> _runAndLeave(Future<void> Function() action) => _run(() async {
+        await action();
         return null;
-      },
-    );
-  }
+      });
 }
 
 final authControllerProvider =

@@ -22,6 +22,7 @@ dependencies:
   latlong2: ^0.9.1
 
 dev_dependencies:
+  crypto: ^3.0.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
@@ -32,6 +33,11 @@ flutter:
   # Barlow (SIL OFL 1.1, ver assets/fonts/OFL.txt), embutida para não depender
   # de CDN de fontes.
   fonts:
+    # O Flutter Web só desenha depois de ter uma família Roboto e, se ela não
+    # está aqui, busca a original em fonts.gstatic.com.
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Barlow-Regular.ttf
     - family: Barlow
       fonts:
         - asset: assets/fonts/Barlow-Regular.ttf
