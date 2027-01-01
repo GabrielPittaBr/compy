@@ -95,6 +95,7 @@ Future<void> _abrirAba(WidgetTester tester, UserSummary quem) async {
     overrides: <Override>[
       clockProvider.overrideWithValue(() => _agora),
       nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+      currentUserIdProvider.overrideWithValue(quem.id),
       currentUserSummaryProvider.overrideWith((ref) async => quem),
       eventsRepositoryProvider.overrideWithValue(_Repositorio()),
     ],

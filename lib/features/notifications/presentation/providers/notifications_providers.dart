@@ -30,20 +30,17 @@ final watchNotificationsProvider = Provider<WatchNotifications>(
   (ref) => WatchNotifications(ref.watch(notificationsRepositoryProvider)),
 );
 
-final markNotificationReadProvider = Provider<MarkNotificationRead>(
-  (ref) => MarkNotificationRead(ref.watch(notificationsRepositoryProvider)),
-);
-
-final markAllNotificationsReadProvider = Provider<MarkAllNotificationsRead>(
-  (ref) => MarkAllNotificationsRead(ref.watch(notificationsRepositoryProvider)),
+final markNotificationsReadProvider = Provider<MarkNotificationsRead>(
+  (ref) => MarkNotificationsRead(ref.watch(notificationsRepositoryProvider)),
 );
 
 /// Notificações do usuário logado, em tempo real (tarefa 14).
-final notificationsProvider =
-    StreamProvider<List<AppNotification>>((ref) async* {
-  final watch = ref.watch(watchNotificationsProvider);
-  final user = await ref.watch(currentUserSummaryProvider.future);
-  yield* watch(user.id);
+final notificationsProvider = StreamProvider<List<AppNotification>>((ref) {
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) {
+    return Stream<List<AppNotification>>.value(const <AppNotification>[]);
+  }
+  return ref.watch(watchNotificationsProvider).call(uid);
 });
 
 /// Número do badge do sino na Home.

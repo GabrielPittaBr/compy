@@ -146,14 +146,6 @@ class _FakeProfileRepository implements ProfileRepository {
     int limit = 20,
   }) =>
       throw UnimplementedError();
-
-  @override
-  Future<List<UserSummary>> searchByName(
-    String namePrefix, {
-    String? excludeUid,
-    int limit = 20,
-  }) =>
-      throw UnimplementedError();
 }
 
 UserProfile perfilCom({required String avatarUrl}) => UserProfile(

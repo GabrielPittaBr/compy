@@ -1,8 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_flags.dart';
-import '../../../../core/utils/text_normalizer.dart';
 import '../../../../shared/models/sport.dart';
 import '../../../../shared/models/user_summary.dart';
 import '../../domain/entities/user_profile.dart';
@@ -26,25 +27,9 @@ class ProfileRepositoryImpl implements ProfileRepository {
   Future<UserProfile> getCurrentProfile(String uid) async {
     if (!kUseFirebaseRepos || _remote == null) return MockProfile.current;
 
-    final doc = await _remote.fetchById(uid);
-    if (!doc.exists) throw StateError('Perfil do usuário não encontrado.');
-
-    final data = doc.data()!;
-    final summary = UserSummary(
-      id: uid,
-      name: (data['name'] as String?) ?? '',
-      handle: (data['handle'] as String?) ?? '',
-      avatarUrl: (data['avatarUrl'] as String?) ?? '',
-    );
-
-    return UserProfile(
-      summary: summary,
-      bio: (data['bio'] as String?) ?? '',
-      favoriteSports: Sport.parseList(data[Sport.favoriteSportsField]),
-      badges: const [],
-      friends: const [],
-      gallery: const [],
-    );
+    final profile = _profileOf(await _remote.fetchById(uid));
+    if (profile == null) throw StateError('Perfil do usuário não encontrado.');
+    return profile;
   }
 
   @override
@@ -55,17 +40,15 @@ class ProfileRepositoryImpl implements ProfileRepository {
     if (!kUseFirebaseRepos || _remote == null) {
       return MockProfile.publicById(uid);
     }
-    final doc = await _remote.fetchById(uid);
-    if (!doc.exists) return null;
+    return _profileOf(await _remote.fetchById(uid));
+  }
+
+  /// O perfil gravado em `users/{uid}`, ou `null` se o documento não existe.
+  static UserProfile? _profileOf(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
     if (data == null) return null;
     return UserProfile(
-      summary: UserSummary(
-        id: doc.id,
-        name: (data['name'] as String?) ?? '',
-        handle: (data['handle'] as String?) ?? '',
-        avatarUrl: (data['avatarUrl'] as String?) ?? '',
-      ),
+      summary: _summaryOf(doc.id, data),
       bio: (data['bio'] as String?) ?? '',
       favoriteSports: Sport.parseList(data[Sport.favoriteSportsField]),
       badges: const [],
@@ -73,6 +56,11 @@ class ProfileRepositoryImpl implements ProfileRepository {
       gallery: const [],
     );
   }
+
+  /// O perfil grava `id`, mas quem manda é o id do documento: é ele que a
+  /// conversa vai usar como membro.
+  static UserSummary _summaryOf(String uid, Map<String, dynamic> data) =>
+      UserSummary.fromMap(<String, dynamic>{...data, 'id': uid});
 
   @override
   Stream<UserSummary?> watchPublicSummary(String uid) {
@@ -82,13 +70,7 @@ class ProfileRepositoryImpl implements ProfileRepository {
     }
     return _remote.watchById(uid).map((doc) {
       final data = doc.data();
-      if (data == null) return null;
-      return UserSummary(
-        id: doc.id,
-        name: (data['name'] as String?) ?? '',
-        handle: (data['handle'] as String?) ?? '',
-        avatarUrl: (data['avatarUrl'] as String?) ?? '',
-      );
+      return data == null ? null : _summaryOf(doc.id, data);
     });
   }
 
@@ -168,44 +150,7 @@ class ProfileRepositoryImpl implements ProfileRepository {
     final snapshot = await _remote.searchByHandlePrefix(prefix, limit: limit);
     return snapshot.docs
         .where((doc) => doc.id != excludeUid)
-        .map((doc) => UserSummary.fromMap(<String, dynamic>{
-              ...doc.data(),
-              // O perfil grava `id`, mas quem manda é o doc id: é ele que a
-              // conversa vai usar como membro.
-              'id': doc.id,
-            }))
-        .toList();
-  }
-
-  @override
-  Future<List<UserSummary>> searchByName(
-    String namePrefix, {
-    String? excludeUid,
-    int limit = 20,
-  }) async {
-    final prefix = TextNormalizer.normalize(namePrefix);
-    if (prefix.isEmpty) return const <UserSummary>[];
-
-    if (!kUseFirebaseRepos || _remote == null) {
-      return MockProfile.searchable
-          .where(
-            (user) =>
-                user.id != excludeUid &&
-                TextNormalizer.normalize(user.name).startsWith(prefix),
-          )
-          .take(limit)
-          .toList();
-    }
-
-    final snapshot = await _remote.searchByNamePrefix(prefix, limit: limit);
-    return snapshot.docs
-        .where((doc) => doc.id != excludeUid)
-        .map(
-          (doc) => UserSummary.fromMap(<String, dynamic>{
-            ...doc.data(),
-            'id': doc.id,
-          }),
-        )
+        .map((doc) => _summaryOf(doc.id, doc.data()))
         .toList();
   }
 }

@@ -6,6 +6,7 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/event.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../domain/repositories/events_repository.dart';
 import '../../domain/usecases/delete_own_event.dart';
 import '../providers/events_providers.dart';
@@ -33,9 +34,7 @@ Future<void> confirmAndDeleteOwnEvent(
   );
   if (deleted != true || !context.mounted) return;
   invalidateEventLists(ref);
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text(AppStrings.eventDeleted)),
-  );
+  ScaffoldMessenger.of(context).showNotice(AppStrings.eventDeleted);
   context.go(AppRoutes.events);
 }
 

@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_assets.dart';
 import '../../core/theme/app_colors.dart';
 import '../models/user_summary.dart';
+import 'app_network_image.dart';
 
 /// Avatar de um Usuário, tolerante a usuário ausente, sem foto ou com foto
 /// que não carrega.
@@ -27,24 +27,24 @@ class UserAvatar extends StatelessWidget {
         uri != null &&
         (uri.scheme == 'https' || uri.scheme == 'http') &&
         uri.host.isNotEmpty;
-    final fallback = Container(
-      width: radius * 2,
-      height: radius * 2,
-      color: AppColors.surfaceMuted,
-      alignment: Alignment.center,
-      child: Icon(Icons.person, size: radius, color: AppColors.onSurfaceMuted),
-    );
+    final icon =
+        Icon(Icons.person, size: radius, color: AppColors.onSurfaceMuted);
     return ClipOval(
       child: valid
-          ? CachedNetworkImage(
-              imageUrl: url,
+          ? AppNetworkImage(
+              url: url,
               width: radius * 2,
               height: radius * 2,
-              fit: BoxFit.cover,
-              placeholder: (_, __) => fallback,
-              errorWidget: (_, __, ___) => fallback,
+              fallback: icon,
+              fallbackWhileLoading: true,
             )
-          : fallback,
+          : Container(
+              width: radius * 2,
+              height: radius * 2,
+              color: AppColors.surfaceMuted,
+              alignment: Alignment.center,
+              child: icon,
+            ),
     );
   }
 }

@@ -135,6 +135,20 @@ final userSearchProvider =
 
 const Duration _searchDebounce = Duration(milliseconds: 350);
 
+/// Quem está usando o app, ou `null` sem ninguém logado. Sai do login, sem ler
+/// nada do Firestore: é por aqui que listas, conversas e notificações sabem de
+/// quem são. O [currentUserSummaryProvider] é só para quem mostra o nome ou a
+/// foto, porque espera a leitura do perfil e se refaz a cada edição dele.
+///
+/// Sem Firebase (`kUseFirebaseRepos = false`) é o usuário do [MockProfile], o
+/// mesmo que assina as conversas de exemplo. Com Firebase e ninguém logado é
+/// `null`: melhor recusar do que gravar identidade falsa — que é justamente o
+/// que as regras do Firestore rejeitam (`senderId == request.auth.uid`).
+final currentUserIdProvider = Provider<String?>((ref) {
+  if (!kUseFirebaseRepos) return MockProfile.current.summary.id;
+  return ref.watch(authStateProvider).valueOrNull?.uid;
+});
+
 final currentProfileProvider = FutureProvider<UserProfile>((ref) {
   // Sem Firebase não há uid, e exigir um deixaria o app mockado sem
   // identidade — era o que fazia "Nova conversa" terminar sempre em erro
@@ -249,7 +263,8 @@ final avatarControllerProvider = AsyncNotifierProvider<AvatarController, void>(
 );
 
 /// Identidade pública ([UserSummary]) do usuário logado — usada para
-/// registrar participação em eventos e preencher o criador na criação.
+/// registrar participação em eventos e preencher o criador na criação. Para
+/// saber só quem é, use o [currentUserIdProvider], que não espera o perfil.
 final currentUserSummaryProvider = FutureProvider<UserSummary>((ref) async {
   final profile = await ref.watch(currentProfileProvider.future);
   return profile.summary;

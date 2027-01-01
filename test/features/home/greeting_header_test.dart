@@ -132,11 +132,9 @@ void main() {
       expect(titulo.dx, closeTo(tela.dx, 0.5));
     });
 
-    String avatarShown(WidgetTester tester) {
-      final CircleAvatar avatar =
-          tester.widget<CircleAvatar>(find.byType(CircleAvatar));
-      return (avatar.backgroundImage! as CachedNetworkImageProvider).url;
-    }
+    ImageProvider? avatarShown(WidgetTester tester) => tester
+        .widget<CircleAvatar>(find.byType(CircleAvatar))
+        .backgroundImage;
 
     testWidgets('mostra a foto do perfil', (tester) async {
       const String foto = 'https://firebasestorage.googleapis.com/foto.jpg';
@@ -146,18 +144,22 @@ void main() {
         onSettingsTap: () {},
         avatarUrl: foto,
       );
-      expect(avatarShown(tester), foto);
+      expect((avatarShown(tester)! as CachedNetworkImageProvider).url, foto);
     });
 
-    // Perfil ainda carregando (null) ou antigo, sem o campo ('').
-    testWidgets('sem foto, fica a inicial do nome', (tester) async {
-      await pumpHeader(
-        tester,
-        onAvatarTap: () {},
-        onSettingsTap: () {},
-        avatarUrl: '',
-      );
-      expect(avatarShown(tester), AppAssets.avatar('Gabriel'));
+    // Perfil ainda carregando (null), antigo, sem o campo (''), ou gravado com
+    // o placeholder do cadastro.
+    testWidgets('sem foto, desenha a inicial sem ir à rede', (tester) async {
+      for (final url in <String?>[null, '', AppAssets.avatar('Gabriel')]) {
+        await pumpHeader(
+          tester,
+          onAvatarTap: () {},
+          onSettingsTap: () {},
+          avatarUrl: url,
+        );
+        expect(avatarShown(tester), isNull, reason: 'avatarUrl: $url');
+        expect(find.text('G'), findsOneWidget);
+      }
     });
 
     testWidgets('continua saudando pelo nome', (tester) async {

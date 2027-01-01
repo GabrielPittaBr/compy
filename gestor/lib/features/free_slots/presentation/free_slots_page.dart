@@ -50,7 +50,7 @@ class _FreeSlotsPageState extends ConsumerState<FreeSlotsPage> {
             ChoiceChip(
               selected: d == _day,
               showCheckmark: false,
-              label: Text(d <= 1 ? _cap(friendlyDate(d)) : shortDate(d)),
+              label: Text(d <= 1 ? capitalize(friendlyDate(d)) : shortDate(d)),
               onSelected: (_) => setState(() => _day = d),
             ),
             const SizedBox(width: 8),
@@ -141,7 +141,7 @@ class _FreeSlotsPageState extends ConsumerState<FreeSlotsPage> {
               color: GestorColors.secondary,
             ),
             title: Text(
-              '${_cap(friendlyDate(i.day))}, ${hhmm(i.start)} · Quadra ${i.court}',
+              '${capitalize(friendlyDate(i.day))}, ${hhmm(i.start)} · Quadra ${i.court}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
@@ -223,8 +223,6 @@ class _FreeSlotsPageState extends ConsumerState<FreeSlotsPage> {
     );
   }
 }
-
-String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
 class _Shortcut extends StatelessWidget {
   const _Shortcut({

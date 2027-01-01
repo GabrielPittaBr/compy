@@ -9,6 +9,9 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_status.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/centered_message.dart';
+import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../../shared/widgets/pill_tag.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../../../shared/widgets/user_avatar.dart';
@@ -91,25 +94,13 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
 
   Future<void> _close() async {
     if (_hasInput && !_sent) {
-      final leave = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text(AppStrings.ratingExitTitle),
-          content: const Text(AppStrings.ratingExitBody),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text(AppStrings.commonCancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-              child: const Text(AppStrings.ratingExitConfirm),
-            ),
-          ],
-        ),
+      final leave = await confirmAction(
+        context,
+        title: AppStrings.ratingExitTitle,
+        body: AppStrings.ratingExitBody,
+        confirm: AppStrings.ratingExitConfirm,
       );
-      if (leave != true || !mounted) return;
+      if (!leave || !mounted) return;
     }
     _leave();
   }
@@ -117,8 +108,6 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
   Future<void> _submit(Event event, String uid, List<_RatingStep> steps) async {
     setState(() => _sending = true);
     final messenger = ScaffoldMessenger.of(context);
-    void fail(String message) =>
-        messenger.showSnackBar(SnackBar(content: Text(message)));
     try {
       await ref.read(submitEventRatingsProvider).call(
             EventRatingSubmission(
@@ -144,16 +133,16 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
       if (!mounted) return;
       setState(() => _sent = true);
     } on RatingAlreadySubmittedException {
-      fail(AppStrings.ratingErrorAlreadyRated);
+      messenger.showNotice(AppStrings.ratingErrorAlreadyRated);
       if (mounted) _leave();
     } on RatingEventNotEndedException {
-      fail(AppStrings.ratingErrorNotEnded);
+      messenger.showNotice(AppStrings.ratingErrorNotEnded);
     } on RatingNotParticipantException {
-      fail(AppStrings.ratingErrorNotParticipant);
+      messenger.showNotice(AppStrings.ratingErrorNotParticipant);
     } on RatingOfflineException {
-      fail(AppStrings.ratingErrorOffline);
+      messenger.showNotice(AppStrings.ratingErrorOffline);
     } catch (_) {
-      fail(AppStrings.ratingErrorGeneric);
+      messenger.showNotice(AppStrings.ratingErrorGeneric);
     } finally {
       if (mounted && !_sent) setState(() => _sending = false);
     }
@@ -168,7 +157,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     }
 
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
-    final me = ref.watch(currentUserSummaryProvider).valueOrNull;
+    final uid = ref.watch(currentUserIdProvider);
     final event = eventAsync.valueOrNull;
     if (eventAsync.hasError) {
       return _MessageView(text: 'Erro: ${eventAsync.error}', onClose: _leave);
@@ -176,23 +165,23 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     if (event == null && eventAsync.hasValue) {
       return _MessageView(text: AppStrings.eventNotFound, onClose: _leave);
     }
-    if (event == null || me == null) {
+    if (event == null || uid == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     // Quem já enviou não avalia de novo; o "Você já avaliou" do detalhe
     // existe para ninguém chegar aqui, mas a rota pode ser aberta direto.
     final String? blocker;
-    if (event.hasRated(me.id)) {
+    if (event.hasRated(uid)) {
       blocker = AppStrings.ratingErrorAlreadyRated;
-    } else if (!event.participantIds.contains(me.id)) {
+    } else if (!event.participantIds.contains(uid)) {
       blocker = AppStrings.ratingErrorNotParticipant;
     } else if (event.statusAt(ref.read(clockProvider)()) != EventStatus.ended) {
       blocker = AppStrings.ratingErrorNotEnded;
     } else {
       blocker = null;
     }
-    final steps = _stepsFor(event, me.id);
+    final steps = _stepsFor(event, uid);
     if (blocker != null || steps.isEmpty) {
       return _MessageView(
         text: blocker ?? AppStrings.ratingNothingToRate,
@@ -204,7 +193,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
     final step = steps[index];
     final draft = _draftOf(step);
     final last = index == steps.length - 1;
-    final others = _othersOf(event, me.id);
+    final others = _othersOf(event, uid);
     final stepValid = step == _RatingStep.participants
         ? _participantsValid(others)
         : RatingValidation.isValid(draft);
@@ -285,7 +274,7 @@ class _EventRatingPageState extends ConsumerState<EventRatingPage> {
               onPressed: !canGo
                   ? null
                   : last
-                      ? () => _submit(event, me.id, steps)
+                      ? () => _submit(event, uid, steps)
                       : () => setState(() => _index = index + 1),
             ),
           ),
@@ -388,8 +377,64 @@ class _PersonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return _PersonFrame(
+      person: person,
+      isOrganizer: isOrganizer,
+      detail: person.handle,
+      actionLabel: AppStrings.ratingSkip,
+      onAction: onSkip,
       padding: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: RatingInput(draft: draft, onChanged: onChanged, compact: true),
+      ),
+    );
+  }
+}
+
+/// Card de quem foi pulado: "Pulado · Desfazer".
+class _SkippedCard extends StatelessWidget {
+  const _SkippedCard({required this.person, required this.onUndo, super.key});
+
+  final UserSummary person;
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    return _PersonFrame(
+      person: person,
+      detail: AppStrings.ratingSkipped,
+      actionLabel: AppStrings.ratingUndo,
+      onAction: onUndo,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    );
+  }
+}
+
+/// Moldura dos dois cards: foto, nome, uma linha de detalhe e a ação ao lado.
+class _PersonFrame extends StatelessWidget {
+  const _PersonFrame({
+    required this.person,
+    required this.detail,
+    required this.actionLabel,
+    required this.onAction,
+    required this.padding,
+    this.isOrganizer = false,
+    this.child,
+  });
+
+  final UserSummary person;
+  final String detail;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final EdgeInsets padding;
+  final bool isOrganizer;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
       decoration: BoxDecoration(
         border: Border.all(color: AppColors.outline),
         borderRadius: BorderRadius.circular(16),
@@ -424,7 +469,7 @@ class _PersonCard extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      person.handle,
+                      detail,
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.onSurfaceMuted,
@@ -433,62 +478,10 @@ class _PersonCard extends StatelessWidget {
                   ],
                 ),
               ),
-              TextButton(
-                onPressed: onSkip,
-                child: const Text(AppStrings.ratingSkip),
-              ),
+              TextButton(onPressed: onAction, child: Text(actionLabel)),
             ],
           ),
-          const SizedBox(height: 10),
-          RatingInput(draft: draft, onChanged: onChanged, compact: true),
-        ],
-      ),
-    );
-  }
-}
-
-/// Card de quem foi pulado: "Pulado · Desfazer".
-class _SkippedCard extends StatelessWidget {
-  const _SkippedCard({required this.person, required this.onUndo, super.key});
-
-  final UserSummary person;
-  final VoidCallback onUndo;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        border: Border.all(color: AppColors.outline),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: <Widget>[
-          UserAvatar(user: person, radius: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  person.name,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Text(
-                  AppStrings.ratingSkipped,
-                  style:
-                      TextStyle(fontSize: 13, color: AppColors.onSurfaceMuted),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: onUndo,
-            child: const Text(AppStrings.ratingUndo),
-          ),
+          if (child != null) child!,
         ],
       ),
     );
@@ -687,12 +680,7 @@ class _MessageView extends StatelessWidget {
         ),
         title: const Text(AppStrings.ratingTitle),
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(text, textAlign: TextAlign.center),
-        ),
-      ),
+      body: CenteredMessage(text),
     );
   }
 }

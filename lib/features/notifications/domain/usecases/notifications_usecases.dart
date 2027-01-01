@@ -8,18 +8,10 @@ class WatchNotifications {
   Stream<List<AppNotification>> call(String uid) => _repository.watch(uid);
 }
 
-class MarkNotificationRead {
-  const MarkNotificationRead(this._repository);
-  final NotificationsRepository _repository;
-
-  Future<void> call(String uid, String notificationId) =>
-      _repository.markRead(uid, notificationId);
-}
-
-class MarkAllNotificationsRead {
-  const MarkAllNotificationsRead(this._repository);
+class MarkNotificationsRead {
+  const MarkNotificationsRead(this._repository);
   final NotificationsRepository _repository;
 
   Future<void> call(String uid, Iterable<String> notificationIds) =>
-      _repository.markAllRead(uid, notificationIds);
+      _repository.markRead(uid, notificationIds);
 }

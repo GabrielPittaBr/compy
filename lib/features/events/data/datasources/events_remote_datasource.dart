@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../../../core/utils/firebase_errors.dart';
+import '../../../../core/utils/firestore_queries.dart';
 import '../../../../core/utils/geohash.dart';
 import '../../../../shared/models/event.dart';
 import '../../../../shared/models/event_place_snapshot.dart';
@@ -44,11 +45,10 @@ class EventsRemoteDataSource {
       query = query.where('skillLevel', whereIn: skillLevelNames);
     }
     final hasDay = dayStart != null && dayEnd != null;
-    final from = hasDay ? _latest(dayStart, notBefore) : notBefore;
-    if (from != null) {
-      query = query.where('dateTime',
-          isGreaterThanOrEqualTo: Timestamp.fromDate(from));
-    }
+    query = query.since(
+      'dateTime',
+      hasDay ? _latest(dayStart, notBefore) : notBefore,
+    );
     if (hasDay) {
       query = query.where('dateTime', isLessThan: Timestamp.fromDate(dayEnd));
     }
@@ -60,71 +60,53 @@ class EventsRemoteDataSource {
   }
 
   /// Eventos criados por [uid] — seção "Criados por mim".
-  ///
-  /// Sem paginação de propósito: o volume por usuário é baixo e o [limit]
-  /// serve só de teto. Os critérios da folha de filtros também ficam de
-  /// fora da consulta e são aplicados no cliente pelo repositório —
-  /// combiná-los aqui exigiria um índice composto por combinação
-  /// (`creator.id + sport + dateTime`, `+ skillLevel`, `+ dia`…), e o
-  /// motivo de filtrar no servidor na lista principal (não estragar a
-  /// paginação) não existe numa lista que vem inteira.
   Future<QuerySnapshot<Map<String, dynamic>>> fetchCreatedBy(
     String uid, {
-    int limit = 50,
     DateTime? notBefore,
   }) {
-    return _since(
+    return _whole(
       _firestore.collection('events').where('creator.id', isEqualTo: uid),
       notBefore,
-    ).orderBy('dateTime').limit(limit).get();
+    ).get();
   }
 
-  /// Eventos em que [uid] está inscrito — seção "Participando".
+  /// Eventos em que [uid] está inscrito, em tempo real — alimenta o card do
+  /// evento ao vivo e a seção "Participando" (tarefa 14) com uma única
+  /// consulta.
   ///
   /// Consulta `participantIds` (array de strings) e não `participants`
   /// (array de mapas): `arrayContains` sobre mapas exigiria o mapa inteiro
   /// idêntico, então bastaria o usuário trocar de avatar para sumir da
-  /// própria lista. Mesmas ressalvas de paginação e filtro do
-  /// [fetchCreatedBy].
-  Future<QuerySnapshot<Map<String, dynamic>>> fetchJoinedBy(
-    String uid, {
-    int limit = 50,
-    DateTime? notBefore,
-  }) {
-    return _since(
-      _firestore
-          .collection('events')
-          .where('participantIds', arrayContains: uid),
-      notBefore,
-    ).orderBy('dateTime').limit(limit).get();
-  }
-
-  /// [fetchJoinedBy] em tempo real — alimenta o card do evento ao vivo e a
-  /// seção "Participando" (tarefa 14) com uma única consulta.
+  /// própria lista.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchJoinedBy(
     String uid, {
-    int limit = 50,
     DateTime? notBefore,
   }) {
-    return _since(
+    return _whole(
       _firestore
           .collection('events')
           .where('participantIds', arrayContains: uid),
       notBefore,
-    ).orderBy('dateTime').limit(limit).snapshots();
+    ).snapshots();
   }
 
-  /// Aplica o limite inferior de `dateTime`, se houver. Os índices
-  /// `creator.id + dateTime` e `participantIds + dateTime` já cobrem o
-  /// intervalo, porque ele fica no campo do `orderBy`.
-  static Query<Map<String, dynamic>> _since(
-    Query<Map<String, dynamic>> query,
+  /// Os eventos de uma pessoa, por data, a partir de [notBefore].
+  ///
+  /// Sem paginação de propósito: o volume por usuário é baixo e o limite
+  /// serve só de teto. Os critérios da folha de filtros também ficam de
+  /// fora da consulta e são aplicados no cliente — combiná-los aqui
+  /// exigiria um índice composto por combinação
+  /// (`creator.id + sport + dateTime`, `+ skillLevel`, `+ dia`…), e o
+  /// motivo de filtrar no servidor na lista principal (não estragar a
+  /// paginação) não existe numa lista que vem inteira.
+  ///
+  /// Os índices `creator.id + dateTime` e `participantIds + dateTime` já
+  /// cobrem o intervalo, porque ele fica no campo do `orderBy`.
+  static Query<Map<String, dynamic>> _whole(
+    Query<Map<String, dynamic>> events,
     DateTime? notBefore,
-  ) {
-    if (notBefore == null) return query;
-    return query.where('dateTime',
-        isGreaterThanOrEqualTo: Timestamp.fromDate(notBefore));
-  }
+  ) =>
+      events.since('dateTime', notBefore).orderBy('dateTime').limit(50);
 
   static DateTime _latest(DateTime a, DateTime? b) =>
       b != null && b.isAfter(a) ? b : a;
@@ -136,11 +118,7 @@ class EventsRemoteDataSource {
   }) {
     return _firestore
         .collection('events')
-        .orderBy('titleLower')
-        // O range fecha com U+F8FF (último code point útil) concatenado
-        // ao prefixo — caractere invisível no fim da string do endAt.
-        .startAt(<String>[prefixLower])
-        .endAt(<String>['$prefixLower'])
+        .startingWith('titleLower', prefixLower)
         .limit(limit)
         .get();
   }

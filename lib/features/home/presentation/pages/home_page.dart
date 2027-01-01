@@ -9,9 +9,11 @@ import '../../../../features/events/domain/entities/events_filter.dart';
 import '../../../../features/events/presentation/providers/events_providers.dart';
 import '../../../../features/events/presentation/widgets/events_filter_sheet.dart';
 import '../../../../features/profile/presentation/providers/profile_providers.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/event_card.dart';
 import '../../../../shared/widgets/event_status_chip.dart';
 import '../../../../shared/widgets/location_disclosure.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../../notifications/presentation/providers/notifications_providers.dart';
 import '../providers/home_providers.dart';
 import '../widgets/category_circle.dart';
@@ -48,11 +50,11 @@ class HomePage extends ConsumerWidget {
                       const SizedBox(height: 16),
                       const SearchField(),
                       const SizedBox(height: 24),
-                      const _SectionTitle(AppStrings.homeCategories),
+                      const SectionTitle(AppStrings.homeCategories),
                       const SizedBox(height: 12),
                       const _Categories(),
                       const SizedBox(height: 24),
-                      const _SectionTitle(AppStrings.homeExplore),
+                      const SectionTitle(AppStrings.homeExplore),
                       const SizedBox(height: 12),
                       ExploreMapCard(onTap: () => context.go(AppRoutes.maps)),
                       const SizedBox(height: 24),
@@ -63,7 +65,7 @@ class HomePage extends ConsumerWidget {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: 8,
                           children: <Widget>[
-                            const _SectionTitle(AppStrings.homeNearbyEvents),
+                            const SectionTitle(AppStrings.homeNearbyEvents),
                             TextButton.icon(
                               onPressed: () {},
                               icon: const Icon(
@@ -170,7 +172,10 @@ class _NearbyEvents extends ConsumerWidget {
     return ref.watch(nearbyEventsProvider).when(
           data: (events) => events.isEmpty
               ? const SliverToBoxAdapter(
-                  child: _NearbyMessage(AppStrings.homeNearbyEmpty),
+                  child: CenteredMessage(
+                    AppStrings.homeNearbyEmpty,
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                  ),
                 )
               : SliverList.builder(
                   itemCount: events.length,
@@ -196,49 +201,11 @@ class _NearbyEvents extends ConsumerWidget {
             ),
           ),
           error: (_, __) => const SliverToBoxAdapter(
-            child: _NearbyMessage(AppStrings.homeNearbyError),
+            child: CenteredMessage(
+              AppStrings.homeNearbyError,
+              padding: EdgeInsets.symmetric(vertical: 24),
+            ),
           ),
         );
-  }
-}
-
-/// Recado no lugar da lista — vazio ou falha. Ocupa o mesmo espaço de um
-/// card para a seção não colapsar contra o rodapé.
-class _NearbyMessage extends StatelessWidget {
-  const _NearbyMessage(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Center(
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AppColors.onSurfaceMuted,
-            fontSize: 14,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w700,
-        color: AppColors.onSurface,
-      ),
-    );
   }
 }

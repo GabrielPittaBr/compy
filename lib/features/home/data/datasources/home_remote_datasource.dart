@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../../core/utils/firestore_queries.dart';
+
 /// Datasource Firestore da Home.
 ///
 /// Usa a **mesma consulta da aba Eventos** (`orderBy('dateTime')`): uma
@@ -36,12 +38,12 @@ class HomeRemoteDataSource {
     int limit = defaultLimit,
     DateTime? notBefore,
   }) async {
-    Query<Map<String, dynamic>> query = _firestore.collection('events');
-    if (notBefore != null) {
-      query = query.where('dateTime',
-          isGreaterThanOrEqualTo: Timestamp.fromDate(notBefore));
-    }
-    final snapshot = await query.orderBy('dateTime').limit(limit).get();
+    final snapshot = await _firestore
+        .collection('events')
+        .since('dateTime', notBefore)
+        .orderBy('dateTime')
+        .limit(limit)
+        .get();
     return snapshot.docs;
   }
 }

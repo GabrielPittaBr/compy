@@ -51,11 +51,8 @@ class _Notificacoes implements NotificationsRepository {
   Stream<List<AppNotification>> watch(String uid) => emissoes.stream;
 
   @override
-  Future<void> markRead(String uid, String notificationId) async =>
-      lidas.add(notificationId);
-
-  @override
-  Future<void> markAllRead(String uid, Iterable<String> ids) async {}
+  Future<void> markRead(String uid, Iterable<String> ids) async =>
+      lidas.addAll(ids);
 }
 
 Future<_Notificacoes> _abrir(WidgetTester tester, UserSummary quem) async {
@@ -79,7 +76,7 @@ Future<_Notificacoes> _abrir(WidgetTester tester, UserSummary quem) async {
   addTearDown(router.dispose);
   await tester.pumpWidget(ProviderScope(
     overrides: <Override>[
-      currentUserSummaryProvider.overrideWith((ref) async => quem),
+      currentUserIdProvider.overrideWithValue(quem.id),
       notificationsRepositoryProvider.overrideWithValue(notificacoes),
     ],
     child: MaterialApp.router(routerConfig: router),
@@ -174,6 +171,36 @@ void main() {
     expect(find.text(AppStrings.notificationAutoEndedTitle), findsNothing);
   });
 
+  testWidgets('no login, a lista vazia de antes do uid não gasta o aviso',
+      (tester) async {
+    final uid = StateProvider<String?>((ref) => null);
+    final notificacoes = _Notificacoes();
+    addTearDown(notificacoes.emissoes.close);
+    final container = ProviderContainer(
+      overrides: <Override>[
+        currentUserIdProvider.overrideWith((ref) => ref.watch(uid)),
+        notificationsRepositoryProvider.overrideWithValue(notificacoes),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: AutoEndNotice(child: Scaffold(body: Text('início'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    container.read(uid.notifier).state = _dono.id;
+    await tester.pumpAndSettle();
+    await _emitir(
+        tester, notificacoes, <AppNotification>[_encerrado('evt_volei')]);
+
+    expect(find.text(AppStrings.notificationAutoEndedTitle), findsOneWidget);
+  });
+
   // Hipótese 7 da tarefa 14: o aviso envolve o scaffold do shell sem mexer
   // na troca de abas nem no estado guardado de cada uma.
   testWidgets('as abas do shell continuam guardando o próprio estado',
@@ -215,7 +242,7 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(ProviderScope(
       overrides: <Override>[
-        currentUserSummaryProvider.overrideWith((ref) async => _dono),
+        currentUserIdProvider.overrideWithValue(_dono.id),
         notificationsRepositoryProvider.overrideWithValue(notificacoes),
       ],
       child: MaterialApp.router(routerConfig: router),

@@ -8,6 +8,8 @@ import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/relative_time.dart';
 import '../../../../shared/models/sport.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/entities/app_notification.dart';
 import '../../domain/notification_text.dart';
@@ -23,13 +25,13 @@ class NotificationsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notificationsAsync = ref.watch(notificationsProvider);
-    final uid = ref.watch(currentUserSummaryProvider).valueOrNull?.id;
+    final uid = ref.watch(currentUserIdProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text(AppStrings.notificationsTitle)),
       body: notificationsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Erro: $e')),
+        error: (e, _) => CenteredMessage(AppStrings.unexpectedError(e)),
         data: (notifications) {
           if (notifications.isEmpty || uid == null) return const _EmptyState();
           final unread = notifications.where((n) => !n.isRead).toList();
@@ -41,7 +43,7 @@ class NotificationsPage extends ConsumerWidget {
                   title: AppStrings.notificationsNew,
                   action: TextButton(
                     onPressed: () => ref
-                        .read(markAllNotificationsReadProvider)
+                        .read(markNotificationsReadProvider)
                         .call(uid, unread.map((n) => n.id)),
                     child: const Text(AppStrings.notificationsMarkAllRead),
                   ),
@@ -96,15 +98,14 @@ class _NotificationTile extends ConsumerWidget {
       // Marcar como lida não segura a navegação; uma falha aqui só deixa o
       // ponto azul para a próxima vez.
       ref
-          .read(markNotificationReadProvider)
-          .call(uid, notification.id)
+          .read(markNotificationsReadProvider)
+          .call(uid, <String>[notification.id])
           .ignore();
     }
     if (notification.type == AppNotificationType.eventCancelled) {
       // O evento foi apagado: por quem organizava ou junto com a conta dele.
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.notificationEventCancelledGone)),
-      );
+      ScaffoldMessenger.of(context)
+          .showNotice(AppStrings.notificationEventCancelledGone);
     } else if (notification.isCompleted) {
       context.go(AppRoutes.eventDetailPath(notification.eventId));
     } else {
@@ -114,7 +115,7 @@ class _NotificationTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final now = ref.watch(nowProvider).valueOrNull ?? ref.watch(clockProvider)();
+    final now = ref.watch(currentTimeProvider);
     final sport = Sport.tryParse(notification.sport) ?? Sport.futebol;
     final unread = !notification.isRead;
 

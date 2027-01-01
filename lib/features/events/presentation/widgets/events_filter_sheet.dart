@@ -7,7 +7,8 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/skill_level.dart';
-import '../../../../shared/models/sport.dart';
+import '../../../../shared/widgets/app_sheet.dart';
+import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/sport_select_tile.dart';
 import '../../domain/entities/events_filter.dart';
 import '../providers/events_providers.dart';
@@ -24,11 +25,8 @@ Future<void> showEventsFilterSheet(
   BuildContext context, {
   bool navigateToEventsOnApply = false,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: AppColors.surface,
+  return showAppSheet<void>(
+    context,
     builder: (_) => _EventsFilterSheet(
       navigateToEventsOnApply: navigateToEventsOnApply,
     ),
@@ -117,20 +115,20 @@ class _EventsFilterSheetState extends ConsumerState<_EventsFilterSheet> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 children: <Widget>[
-                  const _SectionLabel(AppStrings.eventsFilterSport),
+                  const SectionTitle.small(AppStrings.eventsFilterSport),
                   const SizedBox(height: 8),
-                  _SportGrid(
-                    selected: _draft.sport,
+                  SportGrid(
+                    isSelected: (sport) => sport == _draft.sport,
                     // Tocar no esporte já marcado desmarca — é como o
                     // usuário volta para "todas as modalidades".
-                    onSelected: (sport) => setState(
+                    onTap: (sport) => setState(
                       () => _draft = _draft
                           .withSport(sport == _draft.sport ? null : sport),
                     ),
                   ),
                   const SizedBox(height: 20),
 
-                  const _SectionLabel(AppStrings.eventsFilterSkillLevel),
+                  const SectionTitle.small(AppStrings.eventsFilterSkillLevel),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -157,7 +155,7 @@ class _EventsFilterSheetState extends ConsumerState<_EventsFilterSheet> {
                   ),
                   const SizedBox(height: 20),
 
-                  const _SectionLabel(AppStrings.eventsFilterDay),
+                  const SectionTitle.small(AppStrings.eventsFilterDay),
                   const SizedBox(height: 8),
                   Row(
                     children: <Widget>[
@@ -198,61 +196,6 @@ class _EventsFilterSheetState extends ConsumerState<_EventsFilterSheet> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: AppColors.onSurface,
-      ),
-    );
-  }
-}
-
-/// Grade com todas as modalidades do enum — é por aqui que todos os esportes
-/// ficam alcançáveis, e não só os 3 do carrossel da Home.
-///
-/// A grade não rola sozinha: quem rola é o `ListView` da folha, que nunca
-/// passa de 85% da tela.
-class _SportGrid extends StatelessWidget {
-  const _SportGrid({required this.selected, required this.onSelected});
-
-  final Sport? selected;
-  final ValueChanged<Sport> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      // Altura fixa, não proporção — o mesmo conserto da grade de favoritos.
-      // Por proporção, numa tela estreita a célula ficava baixa demais e a
-      // segunda linha de "Futebol de areia" ou "Tênis de mesa" era cortada.
-      // 52 do círculo + 6 + duas linhas de 11pt, com folga para fonte maior.
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        mainAxisExtent: 104,
-      ),
-      children: <Widget>[
-        for (final sport in Sport.values)
-          SportSelectTile(
-            sport: sport,
-            isSelected: sport == selected,
-            onTap: () => onSelected(sport),
-          ),
-      ],
     );
   }
 }
