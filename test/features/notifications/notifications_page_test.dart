@@ -84,6 +84,7 @@ Future<void> _abrir(WidgetTester tester, _Notificacoes repositorio) async {
     overrides: <Override>[
       clockProvider.overrideWithValue(() => _agora),
       nowProvider.overrideWith((ref) => Stream<DateTime>.value(_agora)),
+      currentUserIdProvider.overrideWithValue(_eu.id),
       currentUserSummaryProvider.overrideWith((ref) async => _eu),
       notificationsRepositoryProvider.overrideWithValue(repositorio),
     ],

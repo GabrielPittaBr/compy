@@ -27,8 +27,7 @@ class LiveEventCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final now =
-        ref.watch(nowProvider).valueOrNull ?? ref.watch(clockProvider)();
+    final now = ref.watch(currentTimeProvider);
     final progress = LiveProgress.of(event, now);
     final place = event.placeSnapshot?.name ?? event.location;
 

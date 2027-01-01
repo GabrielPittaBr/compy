@@ -56,7 +56,7 @@ class _ProfileLookupFailed extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 24),
-          PrimaryButton(label: AppStrings.authRetry, onPressed: onRetry),
+          PrimaryButton(label: AppStrings.commonRetry, onPressed: onRetry),
         ],
       ),
     );

@@ -9,8 +9,10 @@ import '../../../../core/providers/location_providers.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../shared/widgets/app_messages.dart';
 import '../../../../shared/widgets/location_disclosure.dart';
 import '../../../auth/domain/entities/auth_user.dart';
+import '../../../auth/presentation/auth_errors.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../auth/presentation/widgets/delete_account_dialog.dart';
 import '../providers/settings_providers.dart';
@@ -30,16 +32,7 @@ class SettingsPage extends ConsumerWidget {
     final LocationAccess? location = ref.watch(locationAccessProvider).valueOrNull;
 
     // Senha errada na exclusão, rede fora etc.: o controller fecha em erro.
-    ref.listen(authControllerProvider, (_, next) {
-      next.whenOrNull(
-        error: (Object error, _) => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(firebaseAuthErrorMessage(error)),
-            backgroundColor: AppColors.error,
-          ),
-        ),
-      );
-    });
+    showAuthErrors(context, ref);
 
     return Scaffold(
       appBar: AppBar(title: const Text(AppStrings.settingsTitle)),
@@ -132,12 +125,7 @@ class SettingsPage extends ConsumerWidget {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final bool ok = await ref.read(dataExportControllerProvider.notifier).run();
     if (!ok) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(AppStrings.settingsDownloadError),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      messenger.showError(AppStrings.settingsDownloadError);
     }
   }
 }

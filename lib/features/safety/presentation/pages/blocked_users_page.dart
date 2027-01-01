@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_strings.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/user_summary.dart';
+import '../../../../shared/widgets/centered_message.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../providers/safety_providers.dart';
@@ -20,14 +20,9 @@ class BlockedUsersPage extends ConsumerWidget {
       appBar: AppBar(title: const Text(AppStrings.settingsBlocked)),
       body: blocked.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const Center(child: Text(AppStrings.blockError)),
+        error: (_, __) => const CenteredMessage(AppStrings.blockError),
         data: (Set<String> uids) => uids.isEmpty
-            ? const Center(
-                child: Text(
-                  AppStrings.blockedListEmpty,
-                  style: TextStyle(color: AppColors.onSurfaceMuted),
-                ),
-              )
+            ? const CenteredMessage(AppStrings.blockedListEmpty)
             : ListView(
                 children: <Widget>[
                   for (final String uid in uids) _BlockedTile(uid: uid),

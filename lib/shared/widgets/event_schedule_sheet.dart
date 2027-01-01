@@ -5,14 +5,12 @@ import '../../core/constants/app_strings.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/duration_format.dart';
 import '../models/event.dart';
+import 'app_sheet.dart';
 
 /// Consulta local, sem inscrição, navegação para detalhes ou leitura extra.
 Future<void> showEventScheduleSheet(BuildContext context, Event event) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: AppColors.surface,
+  return showAppSheet<void>(
+    context,
     builder: (_) => _EventScheduleSheet(event: event),
   );
 }

@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../../core/utils/firebase_errors.dart';
+import '../../../../shared/widgets/app_messages.dart';
+import '../../../../shared/widgets/app_sheet.dart';
 import '../../../../shared/widgets/osm_map.dart';
 import '../../../../core/constants/app_geo.dart';
 import '../../../../core/constants/app_strings.dart';
@@ -21,13 +24,13 @@ import '../../../../shared/models/sport_place.dart';
 import '../../../../shared/models/user_summary.dart';
 import '../../../../shared/widgets/custom_sport_marker.dart';
 import '../../../../shared/widgets/primary_button.dart';
+import '../../../../shared/widgets/rounded_text_field.dart';
 import '../../../maps/domain/repositories/places_repository.dart';
 import '../../../maps/presentation/providers/maps_providers.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../providers/events_providers.dart';
 import '../../domain/repositories/events_repository.dart';
-import '../widgets/event_form_field.dart';
 
 /// Tela "4 Criar evento" — formulário com campos obrigatórios (RF07).
 ///
@@ -210,14 +213,15 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
               // detalhes. A primeira letra é garantida maiúscula no
               // _submit(); o teclado já sobe em maiúscula via
               // textCapitalization.
-              EventFormField(
+              RoundedTextField(
                 hint: AppStrings.eventTitleHint,
                 controller: _titleCtrl,
                 maxLength: _titleMaxLength,
                 textCapitalization: TextCapitalization.sentences,
               ),
+              const SizedBox(height: 12),
               // 1) Local — primeira seleção do formulário.
-              EventFormField(
+              RoundedTextField(
                 hint: AppStrings.eventSelectLocation,
                 controller: _locationCtrl,
                 readOnly: true,
@@ -226,6 +230,7 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
                     : () => _pickLocation(activePlaces),
                 suffix: const Icon(Icons.location_on_outlined),
               ),
+              const SizedBox(height: 12),
               if (placesAsync.isLoading && !placesAsync.hasValue)
                 const _PlaceStatusNotice(
                   message: 'Carregando locais ativos…',
@@ -245,59 +250,66 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
                 ),
               if (placesAsync.valueOrNull != null && activePlaces.isEmpty)
                 const _PlaceStatusNotice(
-                  message: 'Nenhum local ativo disponível.',
+                  message: AppStrings.eventNoActivePlaces,
                 ),
               _LocationMapPreview(location: _location),
               const SizedBox(height: 12),
               // 2) Esporte — restrito aos praticáveis no local escolhido.
-              EventFormField(
+              RoundedTextField(
                 hint: AppStrings.eventSelectSport,
                 controller: _sportCtrl,
                 readOnly: true,
                 onTap: _pickSport,
               ),
-              EventFormField(
+              const SizedBox(height: 12),
+              RoundedTextField(
                 hint: AppStrings.eventDate,
                 controller: _dateCtrl,
                 readOnly: true,
                 onTap: _pickDate,
               ),
-              EventFormField(
+              const SizedBox(height: 12),
+              RoundedTextField(
                 hint: AppStrings.eventTime,
                 controller: _timeCtrl,
                 readOnly: true,
                 onTap: _pickTime,
               ),
+              const SizedBox(height: 12),
               if (_startsInPast())
                 const _PlaceStatusNotice(message: AppStrings.eventStartInPast),
               // Duração — pré-selecionada em 1h, trocável no seletor.
-              EventFormField(
+              RoundedTextField(
                 hint: AppStrings.eventDuration,
                 controller: _durationCtrl,
                 readOnly: true,
                 onTap: _pickDuration,
                 suffix: const Icon(Icons.schedule),
               ),
-              EventFormField(
+              const SizedBox(height: 12),
+              RoundedTextField(
                 hint: AppStrings.eventSkillLevel,
                 controller: _skillCtrl,
                 readOnly: true,
                 onTap: _pickSkill,
               ),
-              EventFormField(
+              const SizedBox(height: 12),
+              RoundedTextField(
                 hint: AppStrings.eventParticipantsNumber,
                 controller: _participantsCtrl,
                 keyboardType: TextInputType.number,
               ),
+              const SizedBox(height: 12),
               // Descrição opcional — o placeholder é quem ensina o que
               // escrever, já que o campo não tem rótulo próprio.
-              EventFormField(
+              RoundedTextField(
                 hint: AppStrings.eventDescriptionHint,
                 controller: _descriptionCtrl,
                 keyboardType: TextInputType.multiline,
                 maxLines: 4,
                 maxLength: _descriptionMaxLength,
               ),
+              const SizedBox(height: 12),
               const SizedBox(height: 12),
               PrimaryButton(
                 label: _isLoading ? 'Criando...' : AppStrings.eventCreate,
@@ -342,31 +354,19 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
   }
 
   Future<void> _pickLocation(List<SportPlace> activePlaces) async {
-    final picked = await showModalBottomSheet<SportPlace>(
-      context: context,
-      // Locais ativos do Firestore em um seletor rolável, inclusive em
-      // janelas baixas e dispositivos na horizontal.
-      builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: <Widget>[
-            if (activePlaces.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Nenhum local ativo disponível.'),
-              )
-            else
-              for (final loc in activePlaces)
-                ListTile(
-                  leading:
-                      const Icon(Icons.location_on, color: AppColors.error),
-                  title: Text(loc.name),
-                  subtitle: Text(loc.address.formatted),
-                  onTap: () => Navigator.of(context).pop(loc),
-                ),
-          ],
-        ),
-      ),
+    final picked = await pickFromSheet<SportPlace>(
+      context,
+      <SheetOption<SportPlace>>[
+        for (final place in activePlaces)
+          SheetOption<SportPlace>(
+            place,
+            place.name,
+            detail: place.address.formatted,
+            icon: Icons.location_on,
+            iconColor: AppColors.error,
+          ),
+      ],
+      empty: AppStrings.eventNoActivePlaces,
     );
     if (picked != null) _selectLocation(picked);
   }
@@ -430,28 +430,20 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
   Future<void> _pickSport() async {
     final location = _location;
     if (location == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventSelectLocationFirst)),
-      );
+      ScaffoldMessenger.of(context)
+          .showNotice(AppStrings.eventSelectLocationFirst);
       return;
     }
-    final picked = await showModalBottomSheet<Sport>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: <Widget>[
-            // Apenas esportes praticáveis no local selecionado.
-            for (final s in location.allowedSports)
-              ListTile(
-                leading: Icon(s.icon, color: s.color),
-                title: Text(s.label),
-                onTap: () => Navigator.of(context).pop(s),
-              ),
-          ],
+    // Apenas esportes praticáveis no local selecionado.
+    final picked = await pickFromSheet<Sport>(context, <SheetOption<Sport>>[
+      for (final sport in location.allowedSports)
+        SheetOption<Sport>(
+          sport,
+          sport.label,
+          icon: sport.icon,
+          iconColor: sport.color,
         ),
-      ),
-    );
+    ]);
     if (picked != null) {
       setState(() {
         _sport = picked;
@@ -490,30 +482,20 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
   }
 
   Future<void> _pickDuration() async {
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: <Widget>[
-            for (final minutes in _durationOptions)
-              ListTile(
-                leading: const Icon(Icons.schedule),
-                title: Text(DurationFormat.short(minutes)),
-                trailing: minutes == _durationMinutes
-                    ? const Icon(Icons.check, color: AppColors.primary)
-                    : null,
-                onTap: () => Navigator.of(context).pop(minutes),
-              ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text(AppStrings.eventDurationOther),
-              onTap: () => Navigator.of(context).pop(_customDurationOption),
-            ),
-          ],
+    final picked = await pickFromSheet<int>(context, <SheetOption<int>>[
+      for (final minutes in _durationOptions)
+        SheetOption<int>(
+          minutes,
+          DurationFormat.short(minutes),
+          icon: Icons.schedule,
+          selected: minutes == _durationMinutes,
         ),
+      const SheetOption<int>(
+        _customDurationOption,
+        AppStrings.eventDurationOther,
+        icon: Icons.edit_outlined,
       ),
-    );
+    ]);
     if (picked == null) return;
 
     final minutes =
@@ -559,30 +541,19 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
     if (!mounted) return null;
     if (typed == null) return null;
     if (typed < _minDurationMinutes || typed > _maxDurationMinutes) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventDurationCustomInvalid)),
-      );
+      ScaffoldMessenger.of(context)
+          .showNotice(AppStrings.eventDurationCustomInvalid);
       return null;
     }
     return typed;
   }
 
   Future<void> _pickSkill() async {
-    final picked = await showModalBottomSheet<SkillLevel>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: <Widget>[
-            for (final lvl in SkillLevel.values)
-              ListTile(
-                title: Text(lvl.label),
-                onTap: () => Navigator.of(context).pop(lvl),
-              ),
-          ],
-        ),
-      ),
-    );
+    final picked =
+        await pickFromSheet<SkillLevel>(context, <SheetOption<SkillLevel>>[
+      for (final level in SkillLevel.values)
+        SheetOption<SkillLevel>(level, level.label),
+    ]);
     if (picked != null) {
       setState(() {
         _skill = picked;
@@ -631,9 +602,8 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
     // formulário era preenchido; o botão só reavalia ao reconstruir.
     if (_startsInPast()) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.eventStartInPast)),
-      );
+      ScaffoldMessenger.of(context)
+          .showNotice(AppStrings.eventStartInPast);
       return;
     }
     setState(() => _isLoading = true);
@@ -702,36 +672,17 @@ class _CreateEventPageState extends ConsumerState<CreateEventPage> {
       _invalidateLocation(
         'A modalidade não é mais oferecida pelo local. Revise sua seleção.',
       );
-    } on EventCreationOfflineException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Reconecte-se para criar o evento. Seus dados foram preservados.',
-            ),
-          ),
-        );
+    } catch (error) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (error is EventCreationOfflineException ||
+          FirebaseErrors.isOffline(error)) {
+        messenger.showNotice(AppStrings.eventCreateOffline);
+      } else {
+        messenger.showError(AppStrings.eventCreateFailed(
+          error is FirebaseException ? error.message ?? error.code : error,
+        ));
       }
-    } on FirebaseException catch (error) {
-      if (!mounted) return;
-      final offline = const <String>{'unavailable', 'network-request-failed'}
-          .contains(error.code);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(offline
-              ? 'Reconecte-se para criar o evento. Seus dados foram preservados.'
-              : 'Erro ao criar evento: ${error.message ?? error.code}'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao criar evento: $e'),
-          backgroundColor: AppColors.error,
-        ),
-      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

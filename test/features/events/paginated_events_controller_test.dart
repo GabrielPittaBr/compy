@@ -73,6 +73,7 @@ ProviderContainer _container(EventsRepository repository) {
   final container = ProviderContainer(
     overrides: <Override>[
       eventsRepositoryProvider.overrideWithValue(repository),
+      currentUserIdProvider.overrideWithValue(_eu.id),
       currentUserSummaryProvider.overrideWith((ref) async => _eu),
     ],
   );
