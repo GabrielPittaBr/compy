@@ -8,7 +8,6 @@ import '../../../../shared/models/user_summary.dart';
 import '../../../../shared/widgets/action_button.dart';
 import '../../../../shared/widgets/user_avatar.dart';
 import '../../../chat/presentation/open_conversation.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
 import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../domain/entities/friendship.dart';
 import '../providers/friends_providers.dart';

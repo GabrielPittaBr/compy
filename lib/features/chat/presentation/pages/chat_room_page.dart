@@ -9,6 +9,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/day_label.dart';
 import '../../../../shared/models/user_summary.dart';
 import '../../../../shared/widgets/user_avatar.dart';
+import '../../../profile/presentation/providers/profile_providers.dart';
 import '../../../safety/domain/entities/report.dart';
 import '../../../safety/presentation/providers/safety_providers.dart';
 import '../../../safety/presentation/widgets/report_sheet.dart';

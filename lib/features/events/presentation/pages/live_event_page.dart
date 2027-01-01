@@ -132,7 +132,7 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
   @override
   Widget build(BuildContext context) {
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
-    final me = ref.watch(currentUserSummaryProvider).valueOrNull;
+    final uid = ref.watch(currentUserIdProvider);
     final event = eventAsync.valueOrNull;
 
     if (eventAsync.hasError) {
@@ -141,17 +141,17 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
     if (event == null && eventAsync.hasValue) {
       return const _MessageScaffold(text: AppStrings.eventNotFound);
     }
-    if (event == null || me == null) return const _LoadingScaffold();
+    if (event == null || uid == null) return const _LoadingScaffold();
 
     final isMember =
-        event.creator.id == me.id || event.participantIds.contains(me.id);
+        event.creator.id == uid || event.participantIds.contains(uid);
     return EventStatusBuilder(
       event: event,
       builder: (context, status) {
         if (!isMember || status == EventStatus.scheduled) return _leave();
         return _LiveScaffold(
           event: event,
-          me: me,
+          uid: uid,
           status: status,
           opening: _opening,
           onMessage: _openConversation,
@@ -167,7 +167,7 @@ class _LiveEventPageState extends ConsumerState<LiveEventPage> {
 class _LiveScaffold extends StatelessWidget {
   const _LiveScaffold({
     required this.event,
-    required this.me,
+    required this.uid,
     required this.status,
     required this.opening,
     required this.onMessage,
@@ -177,7 +177,7 @@ class _LiveScaffold extends StatelessWidget {
   });
 
   final Event event;
-  final UserSummary me;
+  final String uid;
   final EventStatus status;
   final bool opening;
   final ValueChanged<UserSummary> onMessage;
@@ -187,7 +187,7 @@ class _LiveScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isCreator = event.creator.id == me.id;
+    final isCreator = event.creator.id == uid;
     final ended = status == EventStatus.ended;
     return Scaffold(
       appBar: AppBar(
@@ -212,7 +212,7 @@ class _LiveScaffold extends StatelessWidget {
         children: <Widget>[
           if (ended && !isCreator) ...<Widget>[
             _EndedBanner(
-              onRate: event.hasRated(me.id)
+              onRate: event.hasRated(uid)
                   ? null
                   : () => context.push(AppRoutes.eventRatingPath(event.id)),
             ),
@@ -269,7 +269,7 @@ class _LiveScaffold extends StatelessWidget {
           ParticipantsAvatars(
             participants: event.participants,
             organizer: event.creator,
-            meId: me.id,
+            meId: uid,
             onMessage: opening ? null : onMessage,
           ),
         ],

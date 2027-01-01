@@ -5,7 +5,6 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/user_avatar.dart';
-import '../../../chat/presentation/providers/chat_providers.dart';
 import '../../../friends/domain/entities/friendship.dart';
 import '../../../friends/presentation/providers/friends_providers.dart';
 import '../providers/profile_providers.dart';
