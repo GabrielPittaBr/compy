@@ -21,142 +21,184 @@ import '../widgets/search_field.dart';
 
 /// Tela inicial (RF07 + RF11): saudação, busca, categorias, mapa preview e
 /// listagem de eventos próximos.
+///
+/// Cada bloco escuta só o que mostra: uma notificação nova refaz o cabeçalho,
+/// e não o mapa e a lista junto. Os cards são montados conforme a rolagem.
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final userName = ref.watch(greetingNameProvider);
-    final avatarUrl =
-        ref.watch(currentUserSummaryProvider).valueOrNull?.avatarUrl;
-    final categories = ref.watch(categoriesProvider);
-    final eventsAsync = ref.watch(nearbyEventsProvider);
-
     return Scaffold(
       body: SafeArea(
         // Os eventos são lidos uma vez, sem listener: puxar para baixo é o
         // jeito de ver vagas e eventos novos sem sair da Home.
         child: RefreshIndicator(
-          onRefresh: () => ref.refresh(nearbyEventsProvider.future),
-          child: SingleChildScrollView(
+          onRefresh: () => ref.refresh(openEventsProvider.future),
+          child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                GreetingHeader(
-                  userName: userName,
-                  avatarUrl: avatarUrl,
-                  // `go`, e não `push`: o avatar troca de aba. Mesmo caminho do
-                  // carrossel de categorias logo abaixo, que leva a Eventos.
-                  onAvatarTap: () => context.go(AppRoutes.profile),
-                  onSettingsTap: () => context.push(AppRoutes.settings),
-                  unreadNotifications:
-                      ref.watch(unreadNotificationsCountProvider),
-                  onNotificationsTap: () =>
-                      context.push(AppRoutes.notifications),
-                ),
-                const SizedBox(height: 16),
-                const SearchField(),
-                const SizedBox(height: 24),
-                const _SectionTitle(AppStrings.homeCategories),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 96,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    // +1 para o "Ver mais" no fim da fileira.
-                    itemCount: categories.length + 1,
-                    separatorBuilder: (_, __) => const SizedBox(width: 16),
-                    itemBuilder: (context, i) {
-                      if (i == categories.length) {
-                        return MoreCategoriesCircle(
-                          onTap: () => showEventsFilterSheet(
-                            context,
-                            navigateToEventsOnApply: true,
-                          ),
-                        );
-                      }
-                      return CategoryCircle(
-                        category: categories[i],
-                        // Seta o filtro antes de trocar de aba: o
-                        // PaginatedEventsController observa esse provider e
-                        // já reconstrói a lista filtrada.
-                        onTap: () {
-                          ref.read(eventsFilterProvider.notifier).state =
-                              const EventsFilter()
-                                  .withSport(categories[i].sport);
-                          context.go(AppRoutes.events);
-                        },
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const _SectionTitle(AppStrings.homeExplore),
-                const SizedBox(height: 12),
-                ExploreMapCard(onTap: () => context.go(AppRoutes.maps)),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
+            slivers: <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const _SectionTitle(AppStrings.homeNearbyEvents),
-                      TextButton.icon(
-                        onPressed: () {},
-                        icon: const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 16,
-                          color: AppColors.onSurfaceMuted,
-                        ),
-                        label: const Text(
-                          AppStrings.homeFilterByDate,
-                          style: TextStyle(
-                            color: AppColors.onSurfaceMuted,
-                            fontSize: 13,
-                          ),
+                      const _Greeting(),
+                      const SizedBox(height: 16),
+                      const SearchField(),
+                      const SizedBox(height: 24),
+                      const _SectionTitle(AppStrings.homeCategories),
+                      const SizedBox(height: 12),
+                      const _Categories(),
+                      const SizedBox(height: 24),
+                      const _SectionTitle(AppStrings.homeExplore),
+                      const SizedBox(height: 12),
+                      ExploreMapCard(onTap: () => context.go(AppRoutes.maps)),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          children: <Widget>[
+                            const _SectionTitle(AppStrings.homeNearbyEvents),
+                            TextButton.icon(
+                              onPressed: () {},
+                              icon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 16,
+                                color: AppColors.onSurfaceMuted,
+                              ),
+                              label: const Text(
+                                AppStrings.homeFilterByDate,
+                                style: TextStyle(
+                                  color: AppColors.onSurfaceMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      // Sem localização, a lista parte do centro de Taquara; o
+                      // cartão oferece ligar, com o aviso antes do pedido.
+                      const LocationPromptCard(),
                     ],
                   ),
                 ),
-                // Sem localização, a lista parte do centro de Taquara; o
-                // cartão oferece ligar, com o aviso antes do pedido.
-                const LocationPromptCard(),
-                eventsAsync.when(
-                  data: (events) => events.isEmpty
-                      ? const _NearbyMessage(AppStrings.homeNearbyEmpty)
-                      : Column(
-                          children: <Widget>[
-                            for (final e in events)
-                              EventStatusBuilder(
-                                event: e,
-                                builder: (context, status) => EventCard(
-                                  event: e,
-                                  status: status,
-                                  actionLabel: AppStrings.eventJoin,
-                                  onOpen: () => context
-                                      .go(AppRoutes.eventDetailPath(e.id)),
-                                ),
-                              ),
-                          ],
-                        ),
-                  loading: () => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                  error: (_, __) =>
-                      const _NearbyMessage(AppStrings.homeNearbyError),
-                ),
-              ],
-            ),
+              ),
+              const SliverPadding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 24),
+                sliver: _NearbyEvents(),
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Saudação, avatar e sino.
+class _Greeting extends ConsumerWidget {
+  const _Greeting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GreetingHeader(
+      userName: ref.watch(greetingNameProvider),
+      avatarUrl: ref.watch(
+        currentUserSummaryProvider.select((user) => user.valueOrNull?.avatarUrl),
+      ),
+      // `go`, e não `push`: o avatar troca de aba. Mesmo caminho do carrossel
+      // de categorias logo abaixo, que leva a Eventos.
+      onAvatarTap: () => context.go(AppRoutes.profile),
+      onSettingsTap: () => context.push(AppRoutes.settings),
+      unreadNotifications: ref.watch(unreadNotificationsCountProvider),
+      onNotificationsTap: () => context.push(AppRoutes.notifications),
+    );
+  }
+}
+
+/// Carrossel de modalidades.
+class _Categories extends ConsumerWidget {
+  const _Categories();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(categoriesProvider);
+    return SizedBox(
+      height: 96,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        // +1 para o "Ver mais" no fim da fileira.
+        itemCount: categories.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 16),
+        itemBuilder: (context, i) {
+          if (i == categories.length) {
+            return MoreCategoriesCircle(
+              onTap: () => showEventsFilterSheet(
+                context,
+                navigateToEventsOnApply: true,
+              ),
+            );
+          }
+          return CategoryCircle(
+            category: categories[i],
+            // Seta o filtro antes de trocar de aba: o PaginatedEventsController
+            // observa esse provider e já reconstrói a lista filtrada.
+            onTap: () {
+              ref.read(eventsFilterProvider.notifier).state =
+                  const EventsFilter().withSport(categories[i].sport);
+              context.go(AppRoutes.events);
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Lista de eventos próximos, em sliver.
+class _NearbyEvents extends ConsumerWidget {
+  const _NearbyEvents();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref.watch(nearbyEventsProvider).when(
+          data: (events) => events.isEmpty
+              ? const SliverToBoxAdapter(
+                  child: _NearbyMessage(AppStrings.homeNearbyEmpty),
+                )
+              : SliverList.builder(
+                  itemCount: events.length,
+                  itemBuilder: (context, i) {
+                    final event = events[i];
+                    return EventStatusBuilder(
+                      key: ValueKey<String>(event.id),
+                      event: event,
+                      builder: (context, status) => EventCard(
+                        event: event,
+                        status: status,
+                        actionLabel: AppStrings.eventJoin,
+                        onOpen: () =>
+                            context.go(AppRoutes.eventDetailPath(event.id)),
+                      ),
+                    );
+                  },
+                ),
+          loading: () => const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+          error: (_, __) => const SliverToBoxAdapter(
+            child: _NearbyMessage(AppStrings.homeNearbyError),
+          ),
+        );
   }
 }
 
